@@ -7,6 +7,32 @@ ui_path: N/A — full notes at github.com/chloehkwong1/alfredo/releases
 Recent highlights. Full notes:
 https://github.com/chloehkwong1/alfredo/releases.
 
+**v0.27.0 — 2026-12-08**
+- **Detected dev servers** — Alfredo now finds dev servers running in
+  a worktree that it did not start, shows them with the ones it did,
+  and can stop them. Marking a worktree Done or deleting it stops its
+  servers. Interactive shells, tmux, npm agents and MCP servers are
+  left alone — see [Detected dev servers](detected-dev-servers.md).
+- **Orchestrations in the sidebar** — worktrees that belong to one
+  orchestration share a coloured mark, the orchestrator gets a tag,
+  and hovering the mark shows the plan as a map. See
+  [Orchestrations](orchestrations.md).
+- **Sessions Alfredo did not start** — a Claude Code session you
+  started in your own terminal shows on the worktree it works in, as
+  "Running outside Alfredo".
+- **Approval outdated** — an approval counts only when it is on the
+  PR's latest commit. After a new push, the sidebar shows "Approval
+  outdated" and the merge banner explains why there is no merge button.
+- Worktree discovery no longer deletes a worktree when a folder
+  listing comes back short, and auto-delete keeps archived worktrees
+  that still hold unsaved work.
+- A session no longer stays "Thinking" when a setup script links its
+  Claude settings file to a folder that doesn't exist yet.
+- Text no longer renders tiny and spaced after you connect a monitor
+  with a different scale.
+- Lower CPU use: installed apps are detected once per window focus,
+  not once per sidebar row.
+
 **v0.26.0 — 2026-11-03**
 - **Agent tabs get your shell's environment** — Claude, Codex and
   Gemini tabs now receive every variable your login shell exports,
@@ -108,14 +134,3 @@ https://github.com/chloehkwong1/alfredo/releases.
   worktree picks them up. Skip permission checks and Additional
   flags still live in Alfredo, since Claude has no equivalent.
 - PR description links (e.g. "Open on GitHub") now open correctly.
-
-**v0.22.1 — 2026-09-02**
-- **Updating from a disk image no longer fails** — if Alfredo is
-  running from the mounted .dmg or a quarantined copy, "Update &
-  restart" now stops before downloading and tells you to eject it and
-  open Alfredo from Applications, instead of failing with "Read-only
-  file system".
-- "Check for updates" no longer says "You're up to date" after a
-  failed install — it reports the version that's actually available,
-  and shows downloading / ready states while one is in flight.
-- A dismissed update banner stays dismissed on background checks.
