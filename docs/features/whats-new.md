@@ -20,9 +20,8 @@ https://github.com/chloehkwong1/alfredo/releases.
 - **Sessions Alfredo did not start** — a Claude Code session you
   started in your own terminal shows on the worktree it works in, as
   "Running outside Alfredo".
-- **Approval outdated** — an approval counts only when it is on the
-  PR's latest commit. After a new push, the sidebar shows "Approval
-  outdated" and the merge banner explains why there is no merge button.
+- A PR that GitHub shows as approved no longer shows "Needs
+  reviewer" after the same reviewer leaves a later comment review.
 - Worktree discovery no longer deletes a worktree when a folder
   listing comes back short, and auto-delete keeps archived worktrees
   that still hold unsaved work.

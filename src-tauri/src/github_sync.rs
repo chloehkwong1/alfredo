@@ -189,7 +189,7 @@ pub struct PrStatusWithColumn {
     pub pending_check_count: Option<u32>,
     /// Number of unresolved line-level review comments.
     pub unresolved_comment_count: Option<u32>,
-    /// Derived review decision: "approved", "approval_outdated", "changes_requested",
+    /// Derived review decision: "approved", "changes_requested",
     /// "review_requested" or "review_required".
     pub review_decision: Option<String>,
     /// Whether the PR is mergeable per GitHub's assessment.
@@ -824,7 +824,7 @@ async fn poll_repo(
             let updated = determine_column(Some(pr), github_username.as_deref(), &reviews);
             pr_with_col.auto_column = column_to_string(&updated);
             pr_with_col.review_decision =
-                derive_review_decision(&reviews, &pr_with_col.requested_reviewers, pr_with_col.head_sha.as_deref());
+                derive_review_decision(&reviews, &pr_with_col.requested_reviewers);
             pr_with_col.reviews = dedup_reviews(reviews);
         }
 

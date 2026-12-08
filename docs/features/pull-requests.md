@@ -1,6 +1,6 @@
 ---
 title: Reviewing a pull request
-keywords: [pr, pull request, review pr, pr comments, pr panel, github pr, while you were away, reconcile, merged while closed, pr chip after restart, approval outdated, stale approval]
+keywords: [pr, pull request, review pr, pr comments, pr panel, github pr, while you were away, reconcile, merged while closed, pr chip after restart]
 ui_path: Worktree tab → Changes panel → PR section (⌘⇧C / ⌘I to toggle)
 ---
 
@@ -27,13 +27,6 @@ your browser.
 Once a PR is approved with green checks, the banner at the bottom of
 the PR tab turns into a merge button — see
 [merging from the banner](pr-checks.md).
-
-An approval counts only when it is on the PR's latest commit. If you
-push after someone approved, the sidebar row shows an **Approval
-outdated** chip and the banner says "approved on an older commit, not
-the latest push" instead of offering the merge button. GitHub may still
-allow the merge, because a repo can keep old approvals after a push,
-but nobody has approved the code that would merge. Ask for a new review.
 
 ## Auto-move to Done on approval
 

@@ -271,29 +271,21 @@ fn is_decisive(state: &str) -> bool {
 /// each reviewer's latest decisive review counts, so a later "commented"
 /// review keeps an earlier approval.
 ///
-/// Stricter than GitHub: an approval counts only when it was submitted on
-/// `head_sha`. GitHub keeps an approval across pushes unless the repo
-/// dismisses stale reviews, so a force-push can leave code nobody approved
-/// showing as approved. Those PRs get "approval_outdated".
+/// An approval counts on any commit, as on GitHub: a repo that keeps
+/// approvals across pushes treats the PR as approved, so Alfredo does too.
 ///
 /// When no approval exists, distinguishes between "review_requested"
 /// (reviewer has been assigned) and "review_required" (no reviewer assigned yet).
 pub fn derive_review_decision(
     reviews: &[PrReview],
     requested_reviewers: &[String],
-    head_sha: Option<&str>,
 ) -> Option<String> {
     let latest = latest_decisive_reviews(reviews);
     let has_state = |state: &str| latest.iter().any(|r| r.state == state);
-    let approved_on_head = latest
-        .iter()
-        .any(|r| r.state == "approved" && head_sha.is_some() && r.commit_id.as_deref() == head_sha);
     if has_state("changes_requested") {
         Some("changes_requested".to_string())
-    } else if approved_on_head {
-        Some("approved".to_string())
     } else if has_state("approved") {
-        Some("approval_outdated".to_string())
+        Some("approved".to_string())
     } else if !requested_reviewers.is_empty() {
         Some("review_requested".to_string())
     } else {
@@ -1215,8 +1207,7 @@ impl GithubManager {
             Self::apply_thread_resolution(&mut comments, &resolution);
         }
 
-        let head_sha = pr_response.get("head").and_then(|h| h.get("sha")).and_then(serde_json::Value::as_str);
-        let review_decision = derive_review_decision(&reviews, &requested_reviewers, head_sha);
+        let review_decision = derive_review_decision(&reviews, &requested_reviewers);
         let deduped_reviews = dedup_reviews(reviews);
 
         Ok(PrDetailedStatus {
@@ -2605,49 +2596,35 @@ mod tests {
     fn test_derive_review_decision_changes_requested() {
         let reviews = vec![review("alice", "changes_requested", "2026-03-29T10:00:00Z", HEAD)];
         assert_eq!(
-            derive_review_decision(&reviews, &[], Some(HEAD)),
+            derive_review_decision(&reviews, &[]),
             Some("changes_requested".into())
         );
     }
 
     #[test]
-    fn test_derive_review_decision_approved_on_head() {
+    fn test_derive_review_decision_approved() {
         let reviews = vec![review("alice", "approved", "2026-03-29T10:00:00Z", HEAD)];
-        assert_eq!(derive_review_decision(&reviews, &[], Some(HEAD)), Some("approved".into()));
+        assert_eq!(derive_review_decision(&reviews, &[]), Some("approved".into()));
     }
 
     #[test]
-    fn test_derive_review_decision_approval_on_older_commit_is_outdated() {
+    fn test_derive_review_decision_approval_on_older_commit_still_counts() {
+        // The repo keeps approvals across pushes, so GitHub still shows the PR
+        // as approved, and so does Alfredo.
         let reviews = vec![review("alice", "approved", "2026-03-29T10:00:00Z", "de09ca2f")];
-        assert_eq!(
-            derive_review_decision(&reviews, &[], Some(HEAD)),
-            Some("approval_outdated".into())
-        );
+        assert_eq!(derive_review_decision(&reviews, &[]), Some("approved".into()));
     }
 
     #[test]
-    fn test_derive_review_decision_approval_on_deleted_commit_is_outdated() {
-        // GitHub returns commit_id: null once a force-push has removed the commit.
-        let mut approval = review("alice", "approved", "2026-03-29T10:00:00Z", HEAD);
-        approval.commit_id = None;
-        assert_eq!(
-            derive_review_decision(&[approval], &[], Some(HEAD)),
-            Some("approval_outdated".into())
-        );
-    }
-
-    #[test]
-    fn test_derive_review_decision_cubic_comment_after_force_push() {
+    fn test_derive_review_decision_cubic_comment_after_force_push_keeps_approval() {
         // PR #25452: cubic approved before a force-push, then reviewed only the
-        // newest push and left a "Requires human review" comment review.
+        // newest push and left a "Requires human review" comment review. The
+        // comment review must not hide the approval.
         let reviews = vec![
             review("cubic-dev-ai", "approved", "2026-11-10T12:35:27Z", "de09ca2f"),
             review("cubic-dev-ai", "commented", "2026-11-10T13:46:45Z", HEAD),
         ];
-        assert_eq!(
-            derive_review_decision(&reviews, &[], Some(HEAD)),
-            Some("approval_outdated".into())
-        );
+        assert_eq!(derive_review_decision(&reviews, &[]), Some("approved".into()));
     }
 
     #[test]
@@ -2656,7 +2633,7 @@ mod tests {
             review("alice", "approved", "2026-03-29T10:00:00Z", HEAD),
             review("alice", "commented", "2026-03-29T11:00:00Z", HEAD),
         ];
-        assert_eq!(derive_review_decision(&reviews, &[], Some(HEAD)), Some("approved".into()));
+        assert_eq!(derive_review_decision(&reviews, &[]), Some("approved".into()));
     }
 
     #[test]
@@ -2666,7 +2643,7 @@ mod tests {
             review("alice", "commented", "2026-03-29T11:00:00Z", HEAD),
         ];
         assert_eq!(
-            derive_review_decision(&reviews, &[], Some(HEAD)),
+            derive_review_decision(&reviews, &[]),
             Some("changes_requested".into())
         );
     }
@@ -2676,7 +2653,7 @@ mod tests {
         let reviews = vec![review("alice", "commented", "2026-03-29T10:00:00Z", HEAD)];
         let requested = vec!["bob".to_string()];
         assert_eq!(
-            derive_review_decision(&reviews, &requested, Some(HEAD)),
+            derive_review_decision(&reviews, &requested),
             Some("review_requested".into())
         );
     }
@@ -2684,7 +2661,7 @@ mod tests {
     #[test]
     fn test_derive_review_decision_review_required() {
         assert_eq!(
-            derive_review_decision(&[], &[], Some(HEAD)),
+            derive_review_decision(&[], &[]),
             Some("review_required".into())
         );
     }
