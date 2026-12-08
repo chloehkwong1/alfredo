@@ -1,0 +1,25 @@
+src-tauri/tauri.conf.json
+  s_e81b3dced319d9::t_0fa24616096724 4
+src-tauri/Cargo.toml
+  s_e81b3dced319d9::t_0fa24616096724 3
+package.json
+  s_e81b3dced319d9::t_0fa24616096724 4
+src-tauri/Cargo.lock
+  s_e81b3dced319d9::t_e4ef89d4c7a7c6 34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b9aa48f1a4d956e824dfb3544c1d7b5f5e601b5d",
+  "prompts": {},
+  "sessions": {
+    "s_e81b3dced319d9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d49d2f52-4791-4dd1-9b56-a6a4491c0d5d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
