@@ -702,6 +702,9 @@ export interface GlobalAppConfig {
   codexDangerouslySkipPermissions?: boolean | null;
   extraFlags?: string | null;
   codexExtraFlags?: string | null;
+  /** Launch new Claude tabs with `--name "<repo> / <worktree>"` so sessions
+   *  are easy to find in /resume and in the Claude app's Code list. */
+  nameClaudeSessionsAfterWorktree?: boolean | null;
   /** Minutes an idle Claude tab may sit unattended before it is hibernated
    *  (process stopped, terminal disposed, resumed on next focus).
    *  null/undefined = app default; 0 = never. */

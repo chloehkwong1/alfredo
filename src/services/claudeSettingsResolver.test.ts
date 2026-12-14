@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveSettings, buildLaunchArgs, withResumeSession, BYPASS_FLAG } from "./claudeSettingsResolver";
+import { resolveSettings, buildLaunchArgs, withResumeSession, claudeSessionName, BYPASS_FLAG } from "./claudeSettingsResolver";
 import type { ClaudeDefaults } from "../types";
 
 describe("resolveSettings extraFlags (claude)", () => {
@@ -121,6 +121,52 @@ describe("buildLaunchArgs", () => {
   it("silently ignores malformed extra flags (unbalanced quote)", () => {
     const args = buildLaunchArgs("claude", { dangerouslySkipPermissions: true, extraFlags: "--add-dir 'oops" });
     expect(args).toEqual(["--dangerously-skip-permissions"]);
+  });
+});
+
+describe("buildLaunchArgs sessionName", () => {
+  it("appends --name for Claude after the other flags", () => {
+    expect(buildLaunchArgs("claude", { extraFlags: "--verbose", sessionName: "alfredo / fix-login" })).toEqual([
+      "--verbose", "--name", "alfredo / fix-login",
+    ]);
+  });
+
+  it("never names a Codex session", () => {
+    expect(buildLaunchArgs("codex", { sessionName: "alfredo / fix-login" })).toEqual([]);
+  });
+
+  it("leaves a --name, -n or --name= in extra flags alone", () => {
+    for (const flags of ['--name "mine"', "-n mine", "--name=mine"]) {
+      const args = buildLaunchArgs("claude", { extraFlags: flags, sessionName: "alfredo / fix-login" });
+      expect(args).not.toContain("alfredo / fix-login");
+    }
+  });
+
+  it("keeps --name when withResumeSession adds --resume", () => {
+    const args = buildLaunchArgs("claude", { sessionName: "repo / wt" });
+    expect(withResumeSession(args, "abc")).toEqual(["--name", "repo / wt", "--resume", "abc"]);
+  });
+});
+
+describe("claudeSessionName", () => {
+  const wt = { path: "/w/fix-login", branch: "fix-login", name: "fix-login", repoPath: "/code/alfredo" };
+
+  it("joins the repo folder name and the branch", () => {
+    expect(claudeSessionName(wt, { repoDisplayNames: {}, worktreeLabels: {} })).toBe("alfredo / fix-login");
+  });
+
+  it("prefers the repo display name and the worktree rename", () => {
+    expect(
+      claudeSessionName(wt, {
+        repoDisplayNames: { "/code/alfredo": "Alfredo" },
+        worktreeLabels: { "/w/fix-login": "Login bug" },
+      }),
+    ).toBe("Alfredo / Login bug");
+  });
+
+  it("does not repeat the name when the worktree is the repo itself", () => {
+    const main = { path: "/code/alfredo", branch: "alfredo", name: "alfredo", repoPath: "/code/alfredo" };
+    expect(claudeSessionName(main, null)).toBe("alfredo");
   });
 });
 

@@ -1,6 +1,8 @@
-import type { ClaudeDefaults, GlobalAppConfig } from "../types";
+import type { ClaudeDefaults, GlobalAppConfig, Worktree } from "../types";
 import { getAppConfig, getConfig } from "../api";
 import { useToastStore } from "../stores/toastStore";
+import { useWorkspaceStore } from "../stores/workspaceStore";
+import { worktreeDisplayLabel } from "../lib/worktreeDisplayLabel";
 import { parseLaunchFlags } from "./launchCommand";
 
 const SETTINGS_LOAD_ERROR_MSG = "Couldn't load agent settings — launching with defaults.";
@@ -23,7 +25,13 @@ export const BYPASS_FLAG: Record<LaunchProvider, string> = {
 export async function loadLaunchArgs(
   repoPath: string,
   provider: LaunchProvider,
-  opts: { logTag: string; toastOnError?: boolean },
+  opts: {
+    logTag: string;
+    toastOnError?: boolean;
+    /** The worktree the tab belongs to. Needed for the session name when
+     *  "Name Claude sessions after their worktree" is on. */
+    worktreeId?: string;
+  },
 ): Promise<string[]> {
   const [appRes, cfgRes] = await Promise.allSettled([getAppConfig(), getConfig(repoPath)]);
   if (appRes.status === "rejected" || cfgRes.status === "rejected") {
@@ -42,7 +50,30 @@ export async function loadLaunchArgs(
   }
   const appCfg = appRes.status === "fulfilled" ? appRes.value : null;
   const config = cfgRes.status === "fulfilled" ? cfgRes.value : null;
-  return buildLaunchArgs(provider, resolveSettings(provider, appCfg, config?.claudeDefaults));
+  const settings = resolveSettings(provider, appCfg, config?.claudeDefaults);
+  if (provider === "claude" && appCfg?.nameClaudeSessionsAfterWorktree && opts.worktreeId) {
+    const worktree = useWorkspaceStore.getState().worktrees.find((w) => w.id === opts.worktreeId);
+    if (worktree) settings.sessionName = claudeSessionName(worktree, appCfg);
+  }
+  return buildLaunchArgs(provider, settings);
+}
+
+/**
+ * The name a Claude session gets when "Name Claude sessions after their
+ * worktree" is on: "<repo> / <worktree>", using the same names the sidebar
+ * shows (repo display name, worktree rename/note label, then branch). The repo
+ * is included because the Claude app's Code list mixes every repo together.
+ */
+export function claudeSessionName(
+  worktree: Pick<Worktree, "path" | "branch" | "name" | "note" | "repoPath">,
+  cfg: Pick<GlobalAppConfig, "repoDisplayNames" | "worktreeLabels"> | null | undefined,
+): string {
+  const repoName =
+    cfg?.repoDisplayNames?.[worktree.repoPath] ||
+    worktree.repoPath.split("/").filter(Boolean).pop() ||
+    worktree.repoPath;
+  const label = worktreeDisplayLabel(worktree, cfg?.worktreeLabels?.[worktree.path]);
+  return repoName && repoName !== label ? `${repoName} / ${label}` : label;
 }
 
 /**
@@ -53,6 +84,9 @@ export async function loadLaunchArgs(
 export type LaunchSettings = {
   dangerouslySkipPermissions?: boolean | null;
   extraFlags?: string | null;
+  /** Claude only: emitted as `--name <sessionName>` unless the user's extra
+   *  flags already name the session. */
+  sessionName?: string | null;
 };
 
 type GlobalLaunchDefaults = Pick<
@@ -128,6 +162,12 @@ export function buildLaunchArgs(provider: LaunchProvider, settings: LaunchSettin
         args.push(token);
       }
     }
+  }
+
+  // A --name the user typed into extra flags wins over Alfredo's.
+  const userNamed = args.some((a) => a === "--name" || a === "-n" || a.startsWith("--name="));
+  if (provider === "claude" && settings.sessionName && !userNamed) {
+    args.push("--name", settings.sessionName);
   }
 
   return args;

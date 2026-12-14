@@ -844,6 +844,11 @@ pub struct GlobalAppConfig {
     /// `extra_flags` (which is Claude's); the repo layer may replace it.
     #[serde(default)]
     pub codex_extra_flags: Option<String>,
+    /// Launch every new Claude tab with `--name "<repo> / <worktree>"`, so the
+    /// session is easy to find in `/resume` and in the Claude app's Code list
+    /// (Remote Control uses the name as the session title). `None` = off.
+    #[serde(default)]
+    pub name_claude_sessions_after_worktree: Option<bool>,
     /// Minutes an idle Claude tab may sit unattended before its process is
     /// hibernated (PTY closed, terminal disposed, resumed on next focus).
     /// `None` = app default; `Some(0)` = never hibernate.

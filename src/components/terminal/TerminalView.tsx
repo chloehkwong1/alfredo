@@ -34,8 +34,16 @@ function tabTypeToPtyMode(tabType: TabType): { mode: "claude" | "codex" | "gemin
   }
 }
 
-function resolveLaunchArgs(repoPath: string, provider: LaunchProvider): Promise<string[]> {
-  return loadLaunchArgs(repoPath, provider, { logTag: "TerminalView", toastOnError: true });
+function resolveLaunchArgs(
+  repoPath: string,
+  provider: LaunchProvider,
+  worktreeId: string | null | undefined,
+): Promise<string[]> {
+  return loadLaunchArgs(repoPath, provider, {
+    logTag: "TerminalView",
+    toastOnError: true,
+    worktreeId: worktreeId ?? undefined,
+  });
 }
 
 interface TerminalViewProps {
@@ -126,7 +134,10 @@ function TerminalView({ tabId, tabType = "claude" }: TerminalViewProps) {
     }
     if (!repoPath) return;
     let aborted = false;
-    resolveLaunchArgs(repoPath, mode).then((args) => {
+    // Read the worktree at call time rather than adding it to the deps: the
+    // active worktree changes on every sidebar click, and re-running this
+    // effect would re-resolve (and re-spawn) args for an already-running tab.
+    resolveLaunchArgs(repoPath, mode, useWorkspaceStore.getState().activeWorktreeId).then((args) => {
       if (aborted) return;
       // On a RESTORED Claude tab (first spawn only): strip any --resume/
       // --resume=<id>/--continue from extra flags so the tab's own session
@@ -293,7 +304,7 @@ function TerminalView({ tabId, tabType = "claude" }: TerminalViewProps) {
       setResolvedArgs(tabCommand ? ["-i", "-c", tabCommand] : []);
     } else {
       // Gemini/shell tabs launch bare — only claude/codex have resolvable args.
-      setResolvedArgs(mode === "claude" || mode === "codex" ? await resolveLaunchArgs(repoPath, mode) : []);
+      setResolvedArgs(mode === "claude" || mode === "codex" ? await resolveLaunchArgs(repoPath, mode, activeWorktreeId) : []);
 
       // Clear the stale resumeSessionId so the discovery effect can find the
       // new session that the fresh Claude instance will create.

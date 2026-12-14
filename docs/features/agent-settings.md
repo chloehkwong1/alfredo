@@ -1,6 +1,6 @@
 ---
-title: Agent settings — default agent, skip permissions, launch flags, tab hibernation
-keywords: [agent, claude, codex, gemini, default agent, skip permissions, dangerously skip permissions, bypass permissions, launch flags, model, effort, permission mode, output style, /model, /config, hibernate, hibernation, idle tabs, memory, ram, reclaim memory]
+title: Agent settings — default agent, skip permissions, launch flags, session names, tab hibernation
+keywords: [agent, claude, codex, gemini, default agent, skip permissions, dangerously skip permissions, bypass permissions, launch flags, session name, --name, remote control, phone, claude app, model, effort, permission mode, output style, /model, /config, hibernate, hibernation, idle tabs, memory, ram, reclaim memory]
 ui_path: Sidebar → ⚙ Settings → Agent tab
 ---
 
@@ -46,6 +46,16 @@ What Alfredo itself still controls:
 - **Additional flags** — free-form CLI flags appended to every new
   tab of the shown provider; see
   [Claude launch flags](claude-launch-flags.md).
+- **Name Claude sessions after their worktree** — Claude only, under
+  the **Session names** heading. Launches every new Claude tab with
+  `--name "<repo> / <worktree>"`, using the same repo and worktree
+  names as the sidebar (including any rename). Useful with Remote
+  Control on: the name becomes the session's title in the Code list of
+  the Claude app, so you can tell your worktrees apart on your phone.
+  It also shows in `/resume`. Claude puts this name in the terminal
+  title, so the tab label shows it in place of Claude's own
+  conversation title. A `--name` in Additional flags wins. Off by
+  default.
 
 Both only appear when the default agent is Claude Code or Codex, and
 each edits the shown provider's own slot. Changes apply to new

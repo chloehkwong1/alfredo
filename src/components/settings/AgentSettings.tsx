@@ -28,6 +28,7 @@ interface AgentSettingsProps {
     | "codexDangerouslySkipPermissions"
     | "extraFlags"
     | "codexExtraFlags"
+    | "nameClaudeSessionsAfterWorktree"
     | "hibernateIdleMinutes"
   >;
   onChange: (patch: Partial<GlobalAppConfig>) => void;
@@ -133,6 +134,19 @@ function AgentSettings({ settings, onChange, defaultAgent, onDefaultAgentChange 
           {extraFlagsError ?? `Passed to every new ${providerLabel} tab. See \`${launchProvider} --help\` for what it accepts. Switch Default Agent to edit the other provider's flags.`}
         </p>
       </div>
+
+      {launchProvider === "claude" && (<>
+      <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-tertiary mb-3.5 mt-8">
+        Session names
+      </div>
+
+      <ToggleRow
+        label="Name Claude sessions after their worktree"
+        description={'Launches every new Claude tab with --name "<repo> / <worktree>", so each session is easy to spot in /resume and in the Code list of the Claude app (with Remote Control on). Claude shows this name as the tab label too, in place of its own title for the conversation. A --name in Additional flags takes precedence.'}
+        checked={!!settings.nameClaudeSessionsAfterWorktree}
+        onChange={(v) => onChange({ nameClaudeSessionsAfterWorktree: v || null })}
+      />
+      </>)}
 
       <p className="text-xs text-text-tertiary border-t border-border-default pt-4 mt-7">
         Applies to new sessions — existing sessions keep their settings.
