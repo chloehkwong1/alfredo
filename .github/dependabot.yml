@@ -21,7 +21,9 @@ updates:
           - "patch"
 
   - package-ecosystem: "cargo"
-    directory: "/"
+    # The Rust manifest is src-tauri/Cargo.toml; "/" finds nothing, so
+    # Dependabot silently opened no cargo PRs until this was fixed.
+    directory: "/src-tauri"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
