@@ -14,6 +14,15 @@ ignore = [
     # reached by parse_doc in ask_alfredo/docs.rs, which parses frontmatter
     # from our own bundled docs/features/*.md — never untrusted input.
     "RUSTSEC-2024-0449",
+    # chrono unmaintained, no successor release yet. Direct dep for
+    # timestamps, also pulled in by octocrab. Not a vulnerability.
+    "RUSTSEC-2026-0543",
+    # zvariant / zvariant_derive / zbus_names unmaintained — transitive via
+    # zbus (D-Bus, Linux only) from tauri-plugin-opener and
+    # tauri-plugin-single-instance. No safe upgrade yet.
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0372",
 ]
 
 [licenses]
