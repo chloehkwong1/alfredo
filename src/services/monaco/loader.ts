@@ -6,7 +6,6 @@ import JsonWorker from "monaco-editor/language/json/json.worker.js?worker";
 import CssWorker from "monaco-editor/language/css/css.worker.js?worker";
 import HtmlWorker from "monaco-editor/language/html/html.worker.js?worker";
 
-import { registerTomlAndErb } from "./grammars";
 import { keepMonacoOnAppTheme } from "./theme";
 
 type MonacoNamespace = typeof import("monaco-editor");
@@ -44,13 +43,16 @@ export function loadMonaco(): Promise<MonacoNamespace> {
     },
   };
 
-  monacoPromise = import("monaco-editor").then((monaco) => {
-    turnOffValidation(monaco);
-    unbindFindAndCommandPalette(monaco);
-    registerTomlAndErb(monaco.languages);
-    keepMonacoOnAppTheme(monaco.editor);
-    return monaco;
-  });
+  // The grammars load with Monaco, not with the app: they are no use without it.
+  monacoPromise = Promise.all([import("monaco-editor"), import("./grammars")]).then(
+    ([monaco, { registerTomlAndErb }]) => {
+      turnOffValidation(monaco);
+      unbindFindAndCommandPalette(monaco);
+      registerTomlAndErb(monaco.languages);
+      keepMonacoOnAppTheme(monaco.editor);
+      return monaco;
+    },
+  );
 
   return monacoPromise;
 }
@@ -81,9 +83,10 @@ function withoutDiagnostics<Mode extends { readonly diagnostics?: boolean }>(def
   defaults.setModeConfiguration({ ...defaults.modeConfiguration, diagnostics: false });
 }
 
-// Every command in Monaco's find contribution that has a default key and
-// either opens the find widget (⌘F, ⌘G / F3, ⌘E, ⌥⌘F …) or flashes its options
-// (⌥⌘C / W / R / L / P), plus the F1 command palette, which lists "Find".
+// Every Monaco command with a default key that opens the find widget (⌘F,
+// ⌘G / F3, ⌘E, ⌥⌘F …) or flashes its options overlay: the find toggles
+// (⌥⌘C / W / R / L / P) and the multi-cursor "find match" commands (⌘D,
+// ⌘K ⌘D, ⇧⌘L). Plus the F1 command palette, which lists "Find".
 const FIND_AND_COMMAND_PALETTE_COMMANDS = [
   "actions.find",
   "actions.findWithSelection",
@@ -97,6 +100,9 @@ const FIND_AND_COMMAND_PALETTE_COMMANDS = [
   "toggleFindRegex",
   "toggleFindInSelection",
   "togglePreserveCase",
+  "editor.action.addSelectionToNextFindMatch",
+  "editor.action.moveSelectionToNextFindMatch",
+  "editor.action.selectHighlights",
   "editor.action.quickCommand",
 ];
 

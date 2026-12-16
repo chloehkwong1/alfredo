@@ -32,12 +32,12 @@ describe("buildMonacoTheme", () => {
     });
   });
 
-  it("tints changed lines at 15% and changed text at 30% of the app's diff colours", () => {
+  it("tints changed lines and the changed text in them at 15% of the app's diff colours each", () => {
     expect(buildMonacoTheme("dark", colors).colors).toMatchObject({
       "diffEditor.insertedLineBackground": "#11aa3326",
       "diffEditor.removedLineBackground": "#cc224426",
-      "diffEditor.insertedTextBackground": "#11aa334d",
-      "diffEditor.removedTextBackground": "#cc22444d",
+      "diffEditor.insertedTextBackground": "#11aa3326",
+      "diffEditor.removedTextBackground": "#cc224426",
     });
   });
 

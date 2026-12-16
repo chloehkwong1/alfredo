@@ -16,10 +16,12 @@ export interface AppThemeColors {
 
 const THEME_NAME = "alfredo";
 
-// Alpha suffixes for "#rrggbb": a changed line is tinted, the changed text
-// inside it is tinted twice as strongly.
-const CHANGED_LINE_ALPHA = "26"; // 15%
-const CHANGED_TEXT_ALPHA = "4d"; // 30%
+// Alpha suffix for "#rrggbb": 15%, the legacy renderer's tint for a changed
+// line. Changed text gets the same again, not more: Monaco paints a wholly
+// added or deleted block with the line colour and the text colour on top of
+// each other, so a stronger text colour makes those blocks far heavier than
+// the legacy renderer's.
+const CHANGE_TINT_ALPHA = "26";
 
 /** Token colours stay on Monaco's own `vs` / `vs-dark` palettes; everything
  *  around the code comes from the app theme. */
@@ -36,10 +38,10 @@ export function buildMonacoTheme(
       "editor.foreground": c.textPrimary,
       "editorLineNumber.foreground": c.textTertiary,
       "editorLineNumber.activeForeground": c.textSecondary,
-      "diffEditor.insertedLineBackground": c.diffAdded + CHANGED_LINE_ALPHA,
-      "diffEditor.removedLineBackground": c.diffRemoved + CHANGED_LINE_ALPHA,
-      "diffEditor.insertedTextBackground": c.diffAdded + CHANGED_TEXT_ALPHA,
-      "diffEditor.removedTextBackground": c.diffRemoved + CHANGED_TEXT_ALPHA,
+      "diffEditor.insertedLineBackground": c.diffAdded + CHANGE_TINT_ALPHA,
+      "diffEditor.removedLineBackground": c.diffRemoved + CHANGE_TINT_ALPHA,
+      "diffEditor.insertedTextBackground": c.diffAdded + CHANGE_TINT_ALPHA,
+      "diffEditor.removedTextBackground": c.diffRemoved + CHANGE_TINT_ALPHA,
       "diffEditor.unchangedRegionBackground": c.bgPrimary,
       "diffEditor.unchangedRegionShadow": c.borderDefault,
     },
