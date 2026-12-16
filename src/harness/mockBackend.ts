@@ -112,21 +112,57 @@ function hunksOf(file: FixtureFile): DiffHunk[] {
   return hunks;
 }
 
-function toDiffFile(file: FixtureFile): DiffFile {
+/** A stand-in blob id: forty hex characters that change with the text. */
+function fakeBlobOid(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0").repeat(5);
+}
+
+/** Blob ids handed out for oversized sides, and the text each stands for. */
+type Blobs = Map<string, string>;
+
+/** One side as the diff list carries it: its text, or for an oversized side a
+ *  blob id to fetch the text by. */
+function listedSide(
+  text: string | null,
+  oversized: boolean,
+  blobs: Blobs,
+): { content: string | null; oversized: { blobOid: string } | null } {
+  if (text === null || !oversized) return { content: text, oversized: null };
+  const blobOid = fakeBlobOid(text);
+  blobs.set(blobOid, text);
+  return { content: null, oversized: { blobOid } };
+}
+
+function toDiffFile(file: FixtureFile, blobs: Blobs): DiffFile {
   const entry = { path: file.path, oldPath: file.oldPath, status: file.status, truncated: false };
   if (file.binary) {
     return { ...entry, additions: 0, deletions: 0, hunks: [], originalContent: null, modifiedContent: null };
   }
   const sendsNoText = (side: "original" | "modified") => file.sidesWithoutText?.includes(side) ?? false;
+  const isOversized = (side: "original" | "modified") => file.oversizedSides?.includes(side) ?? false;
+  const original = listedSide(
+    file.status === "added" || sendsNoText("original") ? null : file.originalLines.join(""),
+    isOversized("original"),
+    blobs,
+  );
+  const modified = listedSide(
+    file.status === "deleted" || sendsNoText("modified") ? null : newSideLines(file).join(""),
+    isOversized("modified"),
+    blobs,
+  );
   return {
     ...entry,
     additions: file.edits.reduce((sum, edit) => sum + edit.insert.length, 0),
     deletions: file.edits.reduce((sum, edit) => sum + edit.remove, 0),
     hunks: hunksOf(file),
-    originalContent:
-      file.status === "added" || sendsNoText("original") ? null : file.originalLines.join(""),
-    modifiedContent:
-      file.status === "deleted" || sendsNoText("modified") ? null : newSideLines(file).join(""),
+    originalContent: original.content,
+    modifiedContent: modified.content,
+    originalOversized: original.oversized,
+    modifiedOversized: modified.oversized,
   };
 }
 
@@ -138,6 +174,7 @@ function lineEndingOf(file: FixtureFile): string {
 export function installMockBackend(scenario: Scenario): MockBackend {
   const allCommits: FixtureCommit[] = [...scenario.commits, ...scenario.upstreamCommits];
   const lastInvokes: RecordedInvoke[] = [];
+  const blobs: Blobs = new Map();
   let mutations = 0;
 
   const filesAt = (commitHash: unknown): FixtureFile[] =>
@@ -154,7 +191,7 @@ export function installMockBackend(scenario: Scenario): MockBackend {
   const answer = (cmd: string, args: Record<string, unknown>): unknown => {
     switch (cmd) {
       case "get_diff":
-        return scenario.files.map(toDiffFile);
+        return scenario.files.map((file) => toDiffFile(file, blobs));
       case "get_uncommitted_diff":
         // The fixture branch has a clean working tree.
         return [];
@@ -165,7 +202,11 @@ export function installMockBackend(scenario: Scenario): MockBackend {
           .slice(0, typeof args.limit === "number" ? args.limit : undefined)
           .map((commit): CommitInfo => commit.info);
       case "get_diff_for_commit":
-        return filesAt(args.commitHash).map(toDiffFile);
+        return filesAt(args.commitHash).map((file) => toDiffFile(file, blobs));
+      case "get_oversized_diff_content":
+        // The fixture working tree is clean, so every oversized side is a blob
+        // a diff above already handed out.
+        return blobs.get(args.blobOid as string) ?? null;
       case "get_file_lines": {
         const start = args.startLine as number;
         const end = args.endLine as number;

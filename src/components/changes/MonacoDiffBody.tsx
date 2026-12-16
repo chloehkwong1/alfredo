@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { editor } from "monaco-editor";
 import type { DiffFile, DiffViewMode } from "../../types";
+import type { DiffContent } from "../../hooks/useDiffContent";
 import { loadMonaco } from "../../services/monaco/loader";
 import { changedLinesEdit, isRenderable, surfaceKindFor } from "../../services/monaco/decorations";
 import { pathToLanguageId } from "../../services/monaco/languages";
@@ -9,8 +10,9 @@ export type MonacoDiffMode = Extract<DiffViewMode, "inline" | "side-by-side">;
 
 export interface MonacoDiffBodyProps {
   file: DiffFile;
-  /** The file's full text on each side; `null` where there is none to draw. */
-  content: { original: string | null; modified: string | null };
+  /** The file's full text on each side (`null` where there is none to draw),
+   *  or why there is none yet. */
+  content: DiffContent;
   viewMode: MonacoDiffMode;
 }
 
@@ -261,14 +263,16 @@ function showText(side: editor.ICodeEditor | null, text: string | null): void {
 export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<DiffSurface | null>(null);
-  const renderable = isRenderable(file.status, content.original, content.modified);
+  const original = content.status === "ready" ? content.original : null;
+  const modified = content.status === "ready" ? content.modified : null;
+  const renderable = isRenderable(file.status, original, modified);
   const surfaceKind = surfaceKindFor(file.status);
 
   // Monaco loads asynchronously, so the editors mount with whatever the props
   // are by then, not what they were when the mount started.
-  const latestRef = useRef({ content, viewMode });
+  const latestRef = useRef({ original, modified, viewMode });
   useEffect(() => {
-    latestRef.current = { content, viewMode };
+    latestRef.current = { original, modified, viewMode };
   });
 
   // Mount the editors once per file.
@@ -281,7 +285,7 @@ export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps)
       if (disposed || !hostRef.current) return;
       const host = hostRef.current;
       // Renderable, so each side this kind of file draws has text.
-      const { original, modified } = latestRef.current.content;
+      const { original, modified } = latestRef.current;
       const language = pathToLanguageId(file.path);
       const surface = surfaceKind === "diff"
         ? mountDiffEditor(monaco, host, original!, modified!, language, latestRef.current.viewMode)
@@ -330,9 +334,9 @@ export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps)
   useEffect(() => {
     const surface = surfaceRef.current;
     if (!surface) return;
-    showText(surface.original, content.original);
-    showText(surface.modified, content.modified);
-  }, [content.original, content.modified]);
+    showText(surface.original, original);
+    showText(surface.modified, modified);
+  }, [original, modified]);
 
   // Toggle view mode without remounting. A one-sided file has no second side
   // to put beside the first, so the toggle changes nothing for it.
@@ -340,10 +344,13 @@ export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps)
     surfaceRef.current?.diffEditor?.updateOptions(layoutOptions(viewMode));
   }, [viewMode]);
 
+  if (content.status === "loading") {
+    return <div className="px-4 py-3 text-sm text-text-secondary">Loading file…</div>;
+  }
   if (!renderable) {
     return (
       <div className="px-4 py-3 text-sm text-text-secondary">
-        Content not available — file is binary or exceeds 1 MB.
+        Content not available — file is binary or exceeds 5 MB.
       </div>
     );
   }

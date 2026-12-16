@@ -27,11 +27,35 @@ pub struct DiffFile {
     /// Full text of the file after the change. `None` for deleted files,
     /// binary blobs, or blobs exceeding `MAX_FULL_FILE_BYTES`.
     pub modified_content: Option<String>,
+    /// Set when `original_content` was left out only for size: the side is
+    /// text, over `MAX_FULL_FILE_BYTES` and at most `MAX_ON_DEMAND_FILE_BYTES`,
+    /// and `get_oversized_diff_content` returns it.
+    #[serde(default)]
+    pub original_oversized: Option<OversizedSide>,
+    /// As `original_oversized`, for `modified_content`.
+    #[serde(default)]
+    pub modified_oversized: Option<OversizedSide>,
+}
+
+/// A side of a file too large to ride on the diff list, and where to fetch it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OversizedSide {
+    /// The side's blob. `None` = the working-tree file at the diff's `path`.
+    pub blob_oid: Option<String>,
 }
 
 /// Cap on per-side file content shipped to the renderer. Anything larger
 /// is left as `None` and the frontend shows a fallback placeholder.
 const MAX_FULL_FILE_BYTES: usize = 1024 * 1024;
+
+/// Cap on a side fetched on its own with `get_oversized_diff_content`.
+/// Larger text gets no `OversizedSide` and stays unavailable.
+const MAX_ON_DEMAND_FILE_BYTES: usize = 5 * 1024 * 1024;
+
+/// How far into a working-tree file to look for a NUL byte, the sign of a
+/// binary file (git looks at the first 8000 bytes).
+const BINARY_SNIFF_BYTES: usize = 8192;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -191,6 +215,8 @@ fn diff_to_files(diff: &git2::Diff<'_>) -> Result<Vec<DiffFile>> {
                 truncated: false,
                 original_content: None,
                 modified_content: None,
+                original_oversized: None,
+                modified_oversized: None,
             });
         }
 
@@ -309,40 +335,81 @@ fn ignored_paths(repo_path: &str, paths: &[String]) -> HashSet<String> {
 
 // ── Full-file content helpers ──────────────────────────────────
 
-/// Read a blob from `tree` at `path` as a UTF-8 (lossy) string.
-///
-/// Returns `None` for missing entries, non-blobs (submodules), binary blobs,
-/// and blobs exceeding `MAX_FULL_FILE_BYTES`. The renderer falls back to a
-/// placeholder when this returns `None`.
-fn read_tree_blob(repo: &Repository, tree: &git2::Tree<'_>, path: &str) -> Option<String> {
-    let entry = tree.get_path(std::path::Path::new(path)).ok()?;
-    let object = entry.to_object(repo).ok()?;
-    let blob = object.as_blob()?;
-    if blob.is_binary() || blob.size() > MAX_FULL_FILE_BYTES {
-        return None;
-    }
-    Some(String::from_utf8_lossy(blob.content()).to_string())
+/// One side of a file as the diff list carries it: the text when it is at
+/// most `MAX_FULL_FILE_BYTES`, or, for text up to `MAX_ON_DEMAND_FILE_BYTES`,
+/// where to fetch it. Never both; neither for a missing, binary or larger side.
+type ListedSide = (Option<String>, Option<OversizedSide>);
+
+/// Whether a working-tree file's bytes look binary: a NUL byte near the start.
+fn looks_binary(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(BINARY_SNIFF_BYTES)].contains(&0u8)
 }
 
-/// Read a file from the working tree as a UTF-8 (lossy) string.
+/// The blob in `tree` at `path` as the diff list carries it.
 ///
-/// Returns `None` for missing files, files exceeding `MAX_FULL_FILE_BYTES`,
-/// or files that look binary (NUL byte in the first 8 KB).
-fn read_workdir_blob(repo_path: &str, file_path: &str) -> Option<String> {
-    let full = std::path::Path::new(repo_path).join(file_path);
-    let bytes = std::fs::read(&full).ok()?;
-    if bytes.len() > MAX_FULL_FILE_BYTES {
+/// Neither text nor marker for missing entries, non-blobs (submodules),
+/// binary blobs and blobs over `MAX_ON_DEMAND_FILE_BYTES`. The renderer
+/// falls back to a placeholder then.
+fn list_tree_side(repo: &Repository, tree: &git2::Tree<'_>, path: &str) -> ListedSide {
+    let Some(blob) = tree
+        .get_path(std::path::Path::new(path))
+        .ok()
+        .and_then(|entry| entry.to_object(repo).ok())
+        .and_then(|object| object.into_blob().ok())
+    else {
+        return (None, None);
+    };
+    if blob.is_binary() || blob.size() > MAX_ON_DEMAND_FILE_BYTES {
+        return (None, None);
+    }
+    if blob.size() > MAX_FULL_FILE_BYTES {
+        return (None, Some(OversizedSide { blob_oid: Some(blob.id().to_string()) }));
+    }
+    (Some(String::from_utf8_lossy(blob.content()).to_string()), None)
+}
+
+/// Read a working-tree file as a UTF-8 (lossy) string.
+///
+/// Returns `None` for missing files, files over `max_bytes`, and files that
+/// look binary.
+fn read_workdir_text(full_path: &std::path::Path, max_bytes: usize) -> Option<String> {
+    let size = std::fs::metadata(full_path).ok()?.len();
+    if size > max_bytes as u64 {
         return None;
     }
-    let sample_len = bytes.len().min(8192);
-    if bytes[..sample_len].contains(&0u8) {
+    let bytes = std::fs::read(full_path).ok()?;
+    if bytes.len() > max_bytes || looks_binary(&bytes) {
         return None;
     }
     Some(String::from_utf8_lossy(&bytes).to_string())
 }
 
-/// Populate `original_content` / `modified_content` on each file from a
-/// tree-to-tree diff (used by `get_diff` and `get_diff_for_commit`).
+/// The working-tree file at `file_path` as the diff list carries it. A file
+/// over `MAX_FULL_FILE_BYTES` is not read in full, only sniffed for binary.
+fn list_workdir_side(repo_path: &str, file_path: &str) -> ListedSide {
+    use std::io::Read;
+
+    let full = std::path::Path::new(repo_path).join(file_path);
+    let Ok(size) = std::fs::metadata(&full).map(|meta| meta.len()) else {
+        return (None, None);
+    };
+    if size <= MAX_FULL_FILE_BYTES as u64 {
+        return (read_workdir_text(&full, MAX_FULL_FILE_BYTES), None);
+    }
+    if size > MAX_ON_DEMAND_FILE_BYTES as u64 {
+        return (None, None);
+    }
+    let mut head = Vec::with_capacity(BINARY_SNIFF_BYTES);
+    let sniffed = std::fs::File::open(&full)
+        .and_then(|file| file.take(BINARY_SNIFF_BYTES as u64).read_to_end(&mut head));
+    if sniffed.is_err() || looks_binary(&head) {
+        return (None, None);
+    }
+    (None, Some(OversizedSide { blob_oid: None }))
+}
+
+/// Populate each file's two sides from a tree-to-tree diff (used by
+/// `get_diff` and `get_diff_for_commit`).
 fn populate_tree_content(
     repo: &Repository,
     files: &mut [DiffFile],
@@ -353,20 +420,22 @@ fn populate_tree_content(
         if file.status != "added" {
             if let Some(tree) = base_tree {
                 let original_path = file.old_path.as_deref().unwrap_or(&file.path);
-                file.original_content = read_tree_blob(repo, tree, original_path);
+                (file.original_content, file.original_oversized) =
+                    list_tree_side(repo, tree, original_path);
             }
         }
         if file.status != "deleted" {
             if let Some(tree) = head_tree {
-                file.modified_content = read_tree_blob(repo, tree, &file.path);
+                (file.modified_content, file.modified_oversized) =
+                    list_tree_side(repo, tree, &file.path);
             }
         }
     }
 }
 
 /// Populate content for the working-tree diff path: original from HEAD tree,
-/// modified from disk. Only touches files whose fields are still `None`,
-/// so the untracked-files path can pre-populate `modified_content`.
+/// modified from disk. Only touches sides that have neither text nor marker
+/// yet, so the untracked-files path can fill the modified side first.
 fn populate_workdir_content(
     repo: &Repository,
     repo_path: &str,
@@ -374,14 +443,18 @@ fn populate_workdir_content(
     head_tree: Option<&git2::Tree<'_>>,
 ) {
     for file in files {
-        if file.original_content.is_none() && file.status != "added" {
+        let original_listed = file.original_content.is_some() || file.original_oversized.is_some();
+        if !original_listed && file.status != "added" {
             if let Some(tree) = head_tree {
                 let original_path = file.old_path.as_deref().unwrap_or(&file.path);
-                file.original_content = read_tree_blob(repo, tree, original_path);
+                (file.original_content, file.original_oversized) =
+                    list_tree_side(repo, tree, original_path);
             }
         }
-        if file.modified_content.is_none() && file.status != "deleted" {
-            file.modified_content = read_workdir_blob(repo_path, &file.path);
+        let modified_listed = file.modified_content.is_some() || file.modified_oversized.is_some();
+        if !modified_listed && file.status != "deleted" {
+            (file.modified_content, file.modified_oversized) =
+                list_workdir_side(repo_path, &file.path);
         }
     }
 }
@@ -546,10 +619,12 @@ pub async fn get_uncommitted_diff(repo_path: String) -> Result<Vec<DiffFile>> {
                     })
                     .collect();
 
-                let modified_content = if content.len() <= MAX_FULL_FILE_BYTES {
-                    Some(content.clone())
+                let (modified_content, modified_oversized) = if content.len() <= MAX_FULL_FILE_BYTES {
+                    (Some(content.clone()), None)
+                } else if content.len() <= MAX_ON_DEMAND_FILE_BYTES && !looks_binary(content.as_bytes()) {
+                    (None, Some(OversizedSide { blob_oid: None }))
                 } else {
-                    None
+                    (None, None)
                 };
 
                 files.push(DiffFile {
@@ -567,6 +642,8 @@ pub async fn get_uncommitted_diff(repo_path: String) -> Result<Vec<DiffFile>> {
                     truncated: false,
                     original_content: None,
                     modified_content,
+                    original_oversized: None,
+                    modified_oversized,
                 });
             }
         }
@@ -593,8 +670,8 @@ pub async fn get_uncommitted_diff(repo_path: String) -> Result<Vec<DiffFile>> {
         }
 
         // 4. Populate full file content (HEAD tree → original, workdir → modified).
-        //    The untracked path above already set modified_content for new files;
-        //    populate_workdir_content only fills fields that are still None.
+        //    The untracked path above already listed the modified side of new
+        //    files; populate_workdir_content only fills sides it left empty.
         //    `repo` and `head_tree` were computed at the top of this closure.
         populate_workdir_content(&repo, &repo_path, &mut files, head_tree.as_ref());
 
@@ -1120,6 +1197,38 @@ pub async fn get_file_content(
     .map_err(|e| AppError::Git(format!("task join error: {e}")))?
 }
 
+/// Full text of a side the diff list left out for size (see `OversizedSide`):
+/// the blob `blob_oid`, or with `None` the working-tree file at `file_path`.
+/// `None` for a binary side or one over `MAX_ON_DEMAND_FILE_BYTES`.
+#[tauri::command]
+pub async fn get_oversized_diff_content(
+    repo_path: String,
+    blob_oid: Option<String>,
+    file_path: String,
+) -> Result<Option<String>> {
+    tokio::task::spawn_blocking(move || {
+        validate_repo_relative_path(&file_path)?;
+        let Some(blob_oid) = blob_oid else {
+            // Canonical paths, so a symlink cannot lead out of the worktree.
+            validate_path_within_repo(&repo_path, &file_path)?;
+            let full_path = std::path::Path::new(&repo_path).join(&file_path);
+            return Ok(read_workdir_text(&full_path, MAX_ON_DEMAND_FILE_BYTES));
+        };
+        let repo = open_repo(&repo_path)?;
+        let oid = git2::Oid::from_str(&blob_oid)
+            .map_err(|e| AppError::Git(format!("invalid blob oid: {e}")))?;
+        let blob = repo
+            .find_blob(oid)
+            .map_err(|e| AppError::Git(format!("blob not found: {e}")))?;
+        if blob.is_binary() || blob.size() > MAX_ON_DEMAND_FILE_BYTES {
+            return Ok(None);
+        }
+        Ok(Some(String::from_utf8_lossy(blob.content()).to_string()))
+    })
+    .await
+    .map_err(|e| AppError::Git(format!("task join error: {e}")))?
+}
+
 // ── Discard Commands ──────────────────────────────────────────
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1140,6 +1249,20 @@ fn validate_path_within_repo(repo_path: &str, file_path: &str) -> Result<()> {
         .canonicalize()
         .map_err(|e| AppError::Git(format!("failed to canonicalize file path: {e}")))?;
     if !full.starts_with(&repo) {
+        return Err(AppError::Git("file path escapes repository".into()));
+    }
+    Ok(())
+}
+
+/// Validate that `file_path` has the shape of a path git writes: relative,
+/// with no `..` part. Needs no file on disk, so it also covers paths that
+/// exist only in history.
+fn validate_repo_relative_path(file_path: &str) -> Result<()> {
+    use std::path::Component;
+    let stays_inside = std::path::Path::new(file_path)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
+    if !stays_inside {
         return Err(AppError::Git("file path escapes repository".into()));
     }
     Ok(())
@@ -2260,7 +2383,7 @@ mod tests {
     }
 
     #[test]
-    fn read_tree_blob_skips_binary() {
+    fn list_tree_side_skips_binary() {
         let (dir, repo) = create_test_repo();
 
         // Bytes with embedded NUL trip libgit2's binary detection.
@@ -2272,24 +2395,299 @@ mod tests {
         let oid = create_commit(&repo, "add binary");
 
         let tree = repo.find_commit(oid).unwrap().tree().unwrap();
-        assert!(read_tree_blob(&repo, &tree, "blob.bin").is_none());
+        let (text, oversized) = list_tree_side(&repo, &tree, "blob.bin");
+        assert!(text.is_none() && oversized.is_none());
     }
 
     #[test]
-    fn read_workdir_blob_skips_binary() {
+    fn list_workdir_side_skips_binary() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("photo.bin");
         std::fs::write(&path, [0xFFu8, 0x00, 0x01, 0x02]).unwrap();
-        assert!(read_workdir_blob(dir.path().to_str().unwrap(), "photo.bin").is_none());
+        let (text, oversized) = list_workdir_side(dir.path().to_str().unwrap(), "photo.bin");
+        assert!(text.is_none() && oversized.is_none());
     }
 
     #[test]
-    fn read_workdir_blob_reads_text() {
+    fn list_workdir_side_reads_text() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("notes.md"), "# hi\n").unwrap();
-        assert_eq!(
-            read_workdir_blob(dir.path().to_str().unwrap(), "notes.md").as_deref(),
-            Some("# hi\n"),
-        );
+        let (text, oversized) = list_workdir_side(dir.path().to_str().unwrap(), "notes.md");
+        assert_eq!(text.as_deref(), Some("# hi\n"));
+        assert!(oversized.is_none());
+    }
+
+    // ── Oversized sides (over 1 MB, fetched on demand) ───────
+
+    /// Numbered JSON-ish lines adding up to at least `bytes` bytes.
+    fn text_of_size(bytes: usize) -> String {
+        let mut text = String::with_capacity(bytes + 64);
+        let mut n = 0;
+        while text.len() < bytes {
+            text.push_str(&format!("  \"screens.step_{n:06}.helper\": \"Helper copy for step {n}\",\n"));
+            n += 1;
+        }
+        text
+    }
+
+    /// `text` with its step-1000 line reworded: a one-line change.
+    fn reworded(text: &str) -> String {
+        text.replacen("Helper copy for step 1000\"", "Reworded copy for step 1000\"", 1)
+    }
+
+    fn commit_bytes(repo: &Repository, dir: &std::path::Path, path: &str, bytes: &[u8]) -> git2::Oid {
+        std::fs::write(dir.join(path), bytes).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new(path)).unwrap();
+        index.write().unwrap();
+        create_commit(repo, &format!("write {path}"))
+    }
+
+    fn blob_oid_at(repo: &Repository, commit: git2::Oid, path: &str) -> String {
+        let tree = repo.find_commit(commit).unwrap().tree().unwrap();
+        tree.get_path(std::path::Path::new(path)).unwrap().id().to_string()
+    }
+
+    fn oversized_oid(side: &Option<OversizedSide>) -> Option<Option<&str>> {
+        side.as_ref().map(|s| s.blob_oid.as_deref())
+    }
+
+    #[test]
+    fn populate_tree_content_marks_text_over_1mb_with_each_sides_blob() {
+        let (dir, repo) = create_test_repo();
+        let old = text_of_size(1_500_000);
+        let oid1 = commit_bytes(&repo, dir.path(), "en.json", old.as_bytes());
+        let oid2 = commit_bytes(&repo, dir.path(), "en.json", reworded(&old).as_bytes());
+
+        let files = diff_with_content(&repo, oid1, oid2);
+        assert_eq!(files.len(), 1);
+        let f = &files[0];
+        assert!(f.original_content.is_none(), "over 1 MB stays off the list");
+        assert!(f.modified_content.is_none(), "over 1 MB stays off the list");
+        let original_blob = blob_oid_at(&repo, oid1, "en.json");
+        let modified_blob = blob_oid_at(&repo, oid2, "en.json");
+        assert_ne!(original_blob, modified_blob);
+        assert_eq!(oversized_oid(&f.original_oversized), Some(Some(original_blob.as_str())));
+        assert_eq!(oversized_oid(&f.modified_oversized), Some(Some(modified_blob.as_str())));
+    }
+
+    #[test]
+    fn populate_tree_content_gives_no_marker_over_5mb() {
+        let (dir, repo) = create_test_repo();
+        let old = text_of_size(6 * 1024 * 1024);
+        let oid1 = commit_bytes(&repo, dir.path(), "huge.json", old.as_bytes());
+        let oid2 = commit_bytes(&repo, dir.path(), "huge.json", reworded(&old).as_bytes());
+
+        let files = diff_with_content(&repo, oid1, oid2);
+        let f = &files[0];
+        assert!(f.original_content.is_none() && f.modified_content.is_none());
+        assert!(f.original_oversized.is_none(), "over 5 MB is not fetchable");
+        assert!(f.modified_oversized.is_none(), "over 5 MB is not fetchable");
+    }
+
+    #[test]
+    fn populate_tree_content_gives_no_marker_for_binary() {
+        let (dir, repo) = create_test_repo();
+        let mut bytes = vec![0u8, 1, 2, 3];
+        bytes.extend_from_slice(text_of_size(1_500_000).as_bytes());
+        let oid1 = commit_bytes(&repo, dir.path(), "photo.bin", &bytes);
+        bytes[1] = 9;
+        let oid2 = commit_bytes(&repo, dir.path(), "photo.bin", &bytes);
+
+        let files = diff_with_content(&repo, oid1, oid2);
+        let f = files.iter().find(|f| f.path == "photo.bin").unwrap();
+        assert!(f.original_content.is_none() && f.modified_content.is_none());
+        assert!(f.original_oversized.is_none(), "binary is never fetched");
+        assert!(f.modified_oversized.is_none(), "binary is never fetched");
+    }
+
+    #[test]
+    fn populate_tree_content_marks_each_side_on_its_own() {
+        // A file that grows past 1 MB: the old side still rides on the list.
+        let (dir, repo) = create_test_repo();
+        let small = text_of_size(10_000);
+        let oid1 = commit_bytes(&repo, dir.path(), "grows.json", small.as_bytes());
+        let big = format!("{small}{}", text_of_size(1_500_000));
+        let oid2 = commit_bytes(&repo, dir.path(), "grows.json", big.as_bytes());
+
+        let files = diff_with_content(&repo, oid1, oid2);
+        let f = &files[0];
+        assert_eq!(f.original_content.as_deref(), Some(small.as_str()));
+        assert!(f.original_oversized.is_none());
+        assert!(f.modified_content.is_none());
+        let modified_blob = blob_oid_at(&repo, oid2, "grows.json");
+        assert_eq!(oversized_oid(&f.modified_oversized), Some(Some(modified_blob.as_str())));
+    }
+
+    #[tokio::test]
+    async fn commit_diff_marks_parent_blob_as_original_and_commit_blob_as_modified() {
+        let (dir, repo) = create_test_repo();
+        let old = text_of_size(1_500_000);
+        let parent = commit_bytes(&repo, dir.path(), "en.json", old.as_bytes());
+        let commit = commit_bytes(&repo, dir.path(), "en.json", reworded(&old).as_bytes());
+
+        let files = get_diff_for_commit(dir.path().to_str().unwrap().to_string(), commit.to_string())
+            .await
+            .unwrap();
+        let f = &files[0];
+        let parent_blob = blob_oid_at(&repo, parent, "en.json");
+        let commit_blob = blob_oid_at(&repo, commit, "en.json");
+        assert_eq!(oversized_oid(&f.original_oversized), Some(Some(parent_blob.as_str())));
+        assert_eq!(oversized_oid(&f.modified_oversized), Some(Some(commit_blob.as_str())));
+    }
+
+    #[tokio::test]
+    async fn uncommitted_diff_marks_working_tree_sides_over_1mb() {
+        let (dir, repo) = create_test_repo();
+        let old = text_of_size(1_500_000);
+        let head = commit_bytes(&repo, dir.path(), "en.json", old.as_bytes());
+        // A tracked file changed on disk, and an untracked one, both over 1 MB.
+        std::fs::write(dir.path().join("en.json"), reworded(&old)).unwrap();
+        std::fs::write(dir.path().join("fr.json"), text_of_size(1_500_000)).unwrap();
+        // Untracked, but over 5 MB: no marker.
+        std::fs::write(dir.path().join("huge.json"), text_of_size(6 * 1024 * 1024)).unwrap();
+
+        let files = get_uncommitted_diff(dir.path().to_str().unwrap().to_string())
+            .await
+            .unwrap();
+
+        let tracked = files.iter().find(|f| f.path == "en.json").unwrap();
+        assert!(tracked.original_content.is_none() && tracked.modified_content.is_none());
+        let head_blob = blob_oid_at(&repo, head, "en.json");
+        assert_eq!(oversized_oid(&tracked.original_oversized), Some(Some(head_blob.as_str())));
+        assert_eq!(oversized_oid(&tracked.modified_oversized), Some(None), "read from disk");
+
+        let untracked = files.iter().find(|f| f.path == "fr.json").unwrap();
+        assert_eq!(untracked.status, "added");
+        assert!(untracked.modified_content.is_none());
+        assert!(untracked.original_oversized.is_none());
+        assert_eq!(oversized_oid(&untracked.modified_oversized), Some(None), "read from disk");
+
+        let huge = files.iter().find(|f| f.path == "huge.json").unwrap();
+        assert!(huge.modified_content.is_none());
+        assert!(huge.modified_oversized.is_none(), "over 5 MB is not fetchable");
+    }
+
+    #[tokio::test]
+    async fn oversized_content_reads_a_blob_by_oid() {
+        let (dir, repo) = create_test_repo();
+        let text = text_of_size(1_500_000);
+        let commit = commit_bytes(&repo, dir.path(), "en.json", text.as_bytes());
+        // The working tree moves on; the blob is what was asked for.
+        std::fs::write(dir.path().join("en.json"), "changed\n").unwrap();
+
+        let fetched = get_oversized_diff_content(
+            dir.path().to_str().unwrap().to_string(),
+            Some(blob_oid_at(&repo, commit, "en.json")),
+            "en.json".to_string(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fetched.as_deref(), Some(text.as_str()));
+    }
+
+    #[tokio::test]
+    async fn oversized_content_is_none_for_a_binary_blob() {
+        let (dir, repo) = create_test_repo();
+        let mut bytes = vec![0u8, 1, 2, 3];
+        bytes.extend_from_slice(text_of_size(1_500_000).as_bytes());
+        let commit = commit_bytes(&repo, dir.path(), "photo.bin", &bytes);
+
+        let fetched = get_oversized_diff_content(
+            dir.path().to_str().unwrap().to_string(),
+            Some(blob_oid_at(&repo, commit, "photo.bin")),
+            "photo.bin".to_string(),
+        )
+        .await
+        .unwrap();
+        assert!(fetched.is_none());
+    }
+
+    #[tokio::test]
+    async fn oversized_content_is_none_over_5mb() {
+        let (dir, repo) = create_test_repo();
+        let commit = commit_bytes(&repo, dir.path(), "huge.json", text_of_size(6 * 1024 * 1024).as_bytes());
+        let repo_path = dir.path().to_str().unwrap().to_string();
+
+        let from_blob = get_oversized_diff_content(
+            repo_path.clone(),
+            Some(blob_oid_at(&repo, commit, "huge.json")),
+            "huge.json".to_string(),
+        )
+        .await
+        .unwrap();
+        assert!(from_blob.is_none());
+        let from_disk = get_oversized_diff_content(repo_path, None, "huge.json".to_string())
+            .await
+            .unwrap();
+        assert!(from_disk.is_none());
+    }
+
+    #[tokio::test]
+    async fn oversized_content_reads_the_working_tree_without_an_oid() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("config")).unwrap();
+        let text = text_of_size(1_500_000);
+        std::fs::write(dir.path().join("config/en.json"), &text).unwrap();
+        std::fs::write(dir.path().join("photo.bin"), [0xFFu8, 0x00, 0x01]).unwrap();
+        let repo_path = dir.path().to_str().unwrap().to_string();
+
+        let fetched = get_oversized_diff_content(repo_path.clone(), None, "config/en.json".to_string())
+            .await
+            .unwrap();
+        assert_eq!(fetched.as_deref(), Some(text.as_str()));
+        let binary = get_oversized_diff_content(repo_path, None, "photo.bin".to_string())
+            .await
+            .unwrap();
+        assert!(binary.is_none());
+    }
+
+    #[tokio::test]
+    async fn oversized_content_rejects_a_path_climbing_out_of_the_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo_dir = dir.path().join("repo");
+        std::fs::create_dir(&repo_dir).unwrap();
+        std::fs::write(dir.path().join("outside"), "secret\n").unwrap();
+        let repo_path = repo_dir.to_str().unwrap().to_string();
+
+        for blob_oid in [None, Some("0123456789012345678901234567890123456789".to_string())] {
+            let result =
+                get_oversized_diff_content(repo_path.clone(), blob_oid, "../outside".to_string()).await;
+            assert!(result.is_err(), "../outside must be refused");
+        }
+        let sneaky =
+            get_oversized_diff_content(repo_path, None, "sub/../../outside".to_string()).await;
+        assert!(sneaky.is_err(), "a .. after a normal part must be refused too");
+    }
+
+    #[tokio::test]
+    async fn oversized_content_rejects_an_absolute_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let inside = dir.path().join("inside.txt");
+        std::fs::write(&inside, "text\n").unwrap();
+
+        // Even one that points into the repo: a diff path is always relative.
+        let result = get_oversized_diff_content(
+            dir.path().to_str().unwrap().to_string(),
+            None,
+            inside.to_str().unwrap().to_string(),
+        )
+        .await;
+        assert!(result.is_err(), "an absolute path must be refused");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn oversized_content_does_not_follow_a_symlink_out_of_the_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo_dir = dir.path().join("repo");
+        std::fs::create_dir(&repo_dir).unwrap();
+        std::fs::write(dir.path().join("outside.txt"), "secret\n").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("outside.txt"), repo_dir.join("link.txt")).unwrap();
+
+        let result =
+            get_oversized_diff_content(repo_dir.to_str().unwrap().to_string(), None, "link.txt".to_string())
+                .await;
+        assert!(result.is_err(), "a symlink out of the repo must be refused");
     }
 }

@@ -600,6 +600,8 @@ fn map_github_file(file: GithubPrFile) -> crate::commands::diff::DiffFile {
         // The Monaco renderer falls back to a placeholder when both are None.
         original_content: None,
         modified_content: None,
+        original_oversized: None,
+        modified_oversized: None,
     }
 }
 

@@ -460,6 +460,12 @@ export interface DiffFile {
   originalContent?: string | null;
   /** Full text of the file after the change. Null for deleted files, binary, or oversized blobs. */
   modifiedContent?: string | null;
+  /** Set when `originalContent` was left out only for size (text over 1 MB, up
+   *  to 5 MB): fetch it with `getOversizedDiffContent`. `blobOid` null = the
+   *  working-tree file. */
+  originalOversized?: { blobOid: string | null } | null;
+  /** As `originalOversized`, for `modifiedContent`. */
+  modifiedOversized?: { blobOid: string | null } | null;
 }
 
 export interface DiffHunk {

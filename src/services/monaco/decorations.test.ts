@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { changedLinesEdit, isRenderable, surfaceKindFor } from "./decorations";
-import type { LineEdit } from "./decorations";
+import { changedLinesEdit, isRenderable, resolveDiffContent, sideSource, surfaceKindFor } from "./decorations";
+import type { LineEdit, SideSource } from "./decorations";
+import type { DiffFile } from "../../types";
 import { pathToLanguageId } from "./languages";
 
 describe("isRenderable", () => {
@@ -52,6 +53,130 @@ describe("surfaceKindFor", () => {
     ["renamed", "diff"],
   ] as const)("draws a %s file as %s", (status, kind) => {
     expect(surfaceKindFor(status)).toBe(kind);
+  });
+});
+
+/** A modified file with one hunk; `lines` are hunk line contents, origin char first. */
+function modifiedFile(overrides: Partial<DiffFile> = {}, lines = [" a", "-b", "+c"]): DiffFile {
+  return {
+    path: "config/locales/en.json",
+    status: "modified",
+    additions: 1,
+    deletions: 1,
+    hunks: [{
+      header: "@@ -1,2 +1,2 @@",
+      oldStart: 1,
+      newStart: 1,
+      lines: lines.map((content) => ({ lineType: "context", content, oldLineNumber: 1, newLineNumber: 1 })),
+    }],
+    ...overrides,
+  };
+}
+
+describe("sideSource", () => {
+  it("takes the text the diff list carries", () => {
+    const file = modifiedFile({ originalContent: "a\nb\n", modifiedContent: "a\nc\n" });
+    expect(sideSource(file, "original")).toEqual({ kind: "listed", text: "a\nb\n" });
+    expect(sideSource(file, "modified")).toEqual({ kind: "listed", text: "a\nc\n" });
+  });
+
+  it("has nothing for a side with neither text nor marker (missing, binary, over 5 MB)", () => {
+    const file = modifiedFile({ originalContent: null, modifiedContent: null });
+    expect(sideSource(file, "original")).toEqual({ kind: "none" });
+    expect(sideSource(file, "modified")).toEqual({ kind: "none" });
+  });
+
+  it("fetches a side over 1 MB by its blob, once per blob", () => {
+    const file = modifiedFile({ originalOversized: { blobOid: "a1b2" } });
+    expect(sideSource(file, "original")).toEqual({ kind: "on-demand", blobOid: "a1b2", version: "a1b2" });
+  });
+
+  it("names a working-tree side's version after the hunks, which change whenever the file does", () => {
+    const onDisk = { modifiedOversized: { blobOid: null } };
+    const version = (file: DiffFile) => {
+      const source = sideSource(file, "modified");
+      if (source.kind !== "on-demand") throw new Error(`expected on-demand, got ${source.kind}`);
+      expect(source.blobOid).toBeNull();
+      return source.version;
+    };
+    const polled = version(modifiedFile(onDisk));
+
+    expect(version(modifiedFile(onDisk))).toBe(polled);
+    expect(version(modifiedFile(onDisk, [" a", "-b", "+c2"]))).not.toBe(polled);
+    expect(version(modifiedFile(onDisk, [" a", "+b", "-c"]))).not.toBe(polled);
+    const moved = modifiedFile(onDisk);
+    moved.hunks[0].header = "@@ -4,2 +4,2 @@";
+    expect(version(moved)).not.toBe(polled);
+  });
+});
+
+describe("resolveDiffContent", () => {
+  const listed = (text: string): SideSource => ({ kind: "listed", text });
+  const onDemand = (version: string): SideSource => ({ kind: "on-demand", version, blobOid: version });
+  const none: SideSource = { kind: "none" };
+  const notFetched = { original: null, modified: null };
+
+  it("is ready with the listed text of both sides", () => {
+    expect(resolveDiffContent({ original: listed("a\n"), modified: listed("b\n") }, notFetched))
+      .toEqual({ status: "ready", original: "a\n", modified: "b\n" });
+  });
+
+  it("is ready with null for a side that has nothing, so the renderer decides", () => {
+    expect(resolveDiffContent({ original: listed("a\n"), modified: none }, notFetched))
+      .toEqual({ status: "ready", original: "a\n", modified: null });
+  });
+
+  it("is loading until a side over 1 MB is fetched", () => {
+    expect(resolveDiffContent({ original: onDemand("v1"), modified: listed("b\n") }, notFetched))
+      .toEqual({ status: "loading" });
+  });
+
+  it("is ready once each fetched side came back for its current version", () => {
+    const content = resolveDiffContent(
+      { original: onDemand("v1"), modified: onDemand("w1") },
+      { original: { version: "v1", text: "big a\n" }, modified: { version: "w1", text: "big b\n" } },
+    );
+    expect(content).toEqual({ status: "ready", original: "big a\n", modified: "big b\n" });
+  });
+
+  it("keeps the previous text while a side is fetched again", () => {
+    const content = resolveDiffContent(
+      { original: onDemand("v1"), modified: onDemand("w2") },
+      { original: { version: "v1", text: "big a\n" }, modified: { version: "w1", text: "big b\n" } },
+    );
+    expect(content).toEqual({ status: "ready", original: "big a\n", modified: "big b\n" });
+  });
+
+  it("is unavailable when a fetch came back with nothing (binary or over 5 MB by then)", () => {
+    const content = resolveDiffContent(
+      { original: onDemand("v1"), modified: listed("b\n") },
+      { original: { version: "v1", text: null }, modified: null },
+    );
+    expect(content).toEqual({ status: "unavailable" });
+  });
+
+  it("is unavailable when one side has nothing even while the other still loads", () => {
+    const content = resolveDiffContent(
+      { original: onDemand("v1"), modified: onDemand("w1") },
+      { original: { version: "v1", text: null }, modified: null },
+    );
+    expect(content).toEqual({ status: "unavailable" });
+  });
+
+  it("is loading again when the earlier fetch had nothing and the side changed since", () => {
+    const content = resolveDiffContent(
+      { original: onDemand("v2"), modified: listed("b\n") },
+      { original: { version: "v1", text: null }, modified: null },
+    );
+    expect(content).toEqual({ status: "loading" });
+  });
+
+  it("is ready for an added file once its one side is fetched", () => {
+    const content = resolveDiffContent(
+      { original: none, modified: onDemand("w1") },
+      { original: null, modified: { version: "w1", text: "big\n" } },
+    );
+    expect(content).toEqual({ status: "ready", original: null, modified: "big\n" });
   });
 });
 

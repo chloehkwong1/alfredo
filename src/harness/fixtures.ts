@@ -29,9 +29,12 @@ export interface FixtureFile {
   /** In line order, never overlapping. */
   edits: FixtureEdit[];
   binary?: boolean;
-  /** Sides the backend sends hunks for but no text, as it does today for a
-   *  side over its size limit. */
+  /** Sides the backend sends hunks for but no text and nothing to fetch, as
+   *  it does for a side over 5 MB. */
   sidesWithoutText?: readonly ("original" | "modified")[];
+  /** Sides over the diff list's 1 MB limit: no text on the list, a blob id
+   *  to fetch it by with `get_oversized_diff_content`. */
+  oversizedSides?: readonly ("original" | "modified")[];
 }
 
 export interface FixtureCommit {
@@ -565,10 +568,7 @@ function translationsScenario(): Scenario {
         copy,
         oneLineChanges(copy, changed, (line) => line.replace("tell the worker", "show the worker")),
       ),
-      // Task 5: this file is over the list refresh's size limit on both
-      // sides. Until the oversized markers exist it arrives as the backend
-      // sends it today: hunks, and no text for either side.
-      sidesWithoutText: ["original", "modified"],
+      oversizedSides: ["original", "modified"],
     },
   ]);
 }

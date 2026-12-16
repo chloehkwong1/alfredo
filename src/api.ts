@@ -607,6 +607,17 @@ export function getFileContent(
   return invoke<string>("get_file_content", { repoPath, filePath, commitHash });
 }
 
+/** Full text of a diff side left off the diff list for size: the blob
+ *  `blobOid`, or the working-tree file when it is null. Null for binary or
+ *  over 5 MB. */
+export function getOversizedDiffContent(
+  repoPath: string,
+  blobOid: string | null,
+  filePath: string,
+): Promise<string | null> {
+  return invoke<string | null>("get_oversized_diff_content", { repoPath, blobOid, filePath });
+}
+
 export function toggleTaskListItem(
   repoPath: string,
   filePath: string,

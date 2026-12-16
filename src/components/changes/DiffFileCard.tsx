@@ -6,6 +6,7 @@ import { UnifiedDiffBody } from "./UnifiedDiffBody";
 import { SplitDiffBody } from "./SplitDiffBody";
 import { MonacoDiffBody } from "./MonacoDiffBody";
 import { useMonacoDiffEnabled } from "../../services/monaco/renderer";
+import { useDiffContent } from "../../hooks/useDiffContent";
 import { MarkdownView } from "./MarkdownView";
 import { AnnotationInput } from "./AnnotationInput";
 import { groupPrCommentsByLine } from "./prCommentLookup";
@@ -278,6 +279,10 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
       return () => observer.disconnect();
     }, [hasBeenVisible]);
 
+    const showsDiff = expanded && hasBeenVisible && (!supportsRendered || fileViewMode === "diff");
+    // Sides over 1 MB are fetched only once the Monaco editor will draw them.
+    const diffContent = useDiffContent(file, repoPath, monacoEnabled && showsDiff);
+
     // Group annotations by side:lineNumber for O(1) lookup
     const annotationsByLine = useMemo(() => {
       const map = new Map<string, Annotation[]>();
@@ -351,15 +356,12 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
             />
           </div>
         )}
-        {expanded && hasBeenVisible && (!supportsRendered || fileViewMode === "diff") && (
+        {showsDiff && (
           <div className="bg-bg-primary overflow-x-auto">
             {monacoEnabled ? (
               <MonacoDiffBody
                 file={file}
-                content={{
-                  original: file.originalContent ?? null,
-                  modified: file.modifiedContent ?? null,
-                }}
+                content={diffContent}
                 viewMode={viewMode === "side-by-side" ? "side-by-side" : "inline"}
               />
             ) : (
