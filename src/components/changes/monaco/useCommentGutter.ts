@@ -12,16 +12,20 @@ export interface CommentGutterOptions {
   onAddAnnotation: (filePath: string, lineNumber: number, side: DiffSide) => void;
 }
 
-/** The class of the "+" element; styled in `globals.css`. */
+/** The classes of the "+" element and of the line number beside it; styled
+ *  in `globals.css`. */
 const COMMENT_PLUS_CLASS = "alfredo-monaco-comment-plus";
+const COMMENT_LINE_NUMBER_CLASS = "alfredo-monaco-comment-line-number";
 
 // The "+" sits in the line-decorations lane: the strip between the line
 // numbers and the code. The lane is always there at a fixed width
 // (`lineDecorationsWidth`), so the code does not move when the "+" appears,
 // and nothing else is drawn in it here (no fold arrows, no diff indicators).
-// On a wrapped line only the first row gets the "+".
+// On a wrapped line only the first row gets the "+". The line's number, which
+// starts the comment too, is marked so that it shows it can be clicked.
 const COMMENT_PLUS: editor.IModelDecorationOptions = {
   firstLineDecorationClassName: COMMENT_PLUS_CLASS,
+  lineNumberClassName: COMMENT_LINE_NUMBER_CLASS,
 };
 
 // Monaco loads on demand, so its enums cannot be imported here as values.
@@ -55,7 +59,8 @@ function lineUnderMouse(target: editor.IMouseTarget | null): number | null {
 
 /**
  * Shows the "+" on the line under the mouse when that line takes a comment,
- * and starts the comment on a click on the "+". Returns the way to undo it.
+ * and starts the comment on a click on the "+" or on the line's number.
+ * Returns the way to undo it.
  */
 function attachCommentGutter(
   side: editor.ICodeEditor,
@@ -90,10 +95,11 @@ function attachCommentGutter(
     }),
     side.onDidChangeModelContent(hidePlus),
     side.onMouseDown((e) => {
-      if (!e.event.leftButton || e.target.type !== GUTTER_LINE_DECORATIONS) return;
+      if (!e.event.leftButton) return;
+      if (e.target.type !== GUTTER_LINE_DECORATIONS && e.target.type !== GUTTER_LINE_NUMBERS) return;
       // In the gutter Monaco gives the start of the row under the mouse:
-      // column 1 on a line's first row, where the "+" is, and a later column
-      // on the rows the line wraps onto.
+      // column 1 on a line's first row, where the "+" and the number are, and
+      // a later column on the rows the line wraps onto.
       if (e.target.position.column !== 1) return;
       const line = commentableLineAt(e.target);
       if (line !== null) onAddComment(line);
@@ -115,7 +121,8 @@ function attachCommentGutter(
 
 /**
  * The gutter "+" that starts a comment on a line of the diff. A click on the
- * code selects text, as in any editor, so the "+" is the way in.
+ * code selects text, as in any editor, so the "+" and the line's number
+ * beside it are the way in.
  *
  * It shows on the hunk line under the mouse: on the new side for a context or
  * added line, on the old side for a deleted line. Inline, a changed file

@@ -41,6 +41,8 @@ declare global {
       /** Live Monaco code editors (a diff editor holds two) and text models. */
       counts: () => { editors: number; models: number };
       lastInvokes: RecordedInvoke[];
+      /** The app's own stores, as this page holds them. */
+      stores: { workspace: typeof useWorkspaceStore; pr: typeof usePrStore };
     };
   }
 }
@@ -98,6 +100,7 @@ window.__alfredoHarness = {
     editors: monaco?.editor.getEditors().length ?? 0,
     models: monaco?.editor.getModels().length ?? 0,
   }),
+  stores: { workspace: useWorkspaceStore, pr: usePrStore },
 };
 
 const renderer = choice("renderer", ["monaco", "legacy"]);

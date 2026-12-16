@@ -406,7 +406,8 @@ html[data-theme="everforest-light"] .dot-glow-error { box-shadow: 0 0 6px 1px co
 /* Monaco diff view: the "+" in the gutter of the line under the mouse, which
    starts a comment on that line (useCommentGutter.ts). Monaco draws the
    element, in the editor's font; this gives it the look of the "+" a line of
-   the legacy renderer shows on hover. */
+   the legacy renderer shows on hover. The line's number starts the comment
+   too; `.line-numbers` is named to outrank Monaco's own cursor for it. */
 .monaco-editor .margin-view-overlays .alfredo-monaco-comment-plus {
   color: var(--accent-primary);
   font-weight: 700;
@@ -415,4 +416,7 @@ html[data-theme="everforest-light"] .dot-glow-error { box-shadow: 0 0 6px 1px co
 }
 .monaco-editor .margin-view-overlays .alfredo-monaco-comment-plus::before {
   content: "+";
+}
+.monaco-editor .margin-view-overlays .line-numbers.alfredo-monaco-comment-line-number {
+  cursor: pointer;
 }

@@ -43,6 +43,9 @@ function editorOptions(layout: DiffLayout): editor.IEditorConstructionOptions {
     contextmenu: false,
     editContext: editContextOverride(),
     lineNumbers: "on",
+    // A click on a line's number starts a comment on the line
+    // (`useCommentGutter`); it does not select the line as well.
+    selectOnLineNumbers: false,
     glyphMargin: false,
     folding: true,
     lineDecorationsWidth: 12,
@@ -76,6 +79,9 @@ function editorOptions(layout: DiffLayout): editor.IEditorConstructionOptions {
 export function viewModeOptions(viewMode: MonacoDiffMode): editor.IDiffEditorOptions {
   return {
     renderSideBySide: viewMode === "side-by-side",
+    // Side by side at any width, as the legacy renderer is. Left on, Monaco
+    // draws a diff editor 900px wide or less inline whatever is asked for.
+    useInlineViewWhenSpaceIsLimited: false,
     diffWordWrap: viewMode === "side-by-side" ? "off" : "inherit",
   };
 }
