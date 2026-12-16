@@ -605,6 +605,8 @@ function singleLineFile(): FixtureFile {
 function shapesScenario(): Scenario {
   return branchOf("One file of every awkward shape", [
     addedFile("shapes/added.ts", sourceLines("shapes/added.ts")),
+    // Three imports and five functions.
+    deletedFile("shapes/removed.ts", sourceLines("shapes/removed.ts").slice(0, 28)),
     noTrailingNewlineFile(),
     modifiedSourceFile("shapes/crlf.js", 1, "\r\n"),
     modifiedSourceFile("shapes/config.toml", 2),

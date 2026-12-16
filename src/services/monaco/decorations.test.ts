@@ -1,48 +1,128 @@
 import { describe, it, expect } from "vitest";
-import { diffToTexts } from "./decorations";
+import { changedLinesEdit, isRenderable, surfaceKindFor } from "./decorations";
+import type { LineEdit } from "./decorations";
 import { pathToLanguageId } from "./languages";
-import type { DiffFile } from "../../types";
 
-const file = (overrides: Partial<DiffFile>): DiffFile => ({
-  path: "x.ts",
-  status: "modified",
-  additions: 0,
-  deletions: 0,
-  hunks: [],
-  ...overrides,
+describe("isRenderable", () => {
+  it("refuses a modified file with one side missing", () => {
+    expect(isRenderable("modified", "a\n", null)).toBe(false);
+    expect(isRenderable("modified", null, "a\n")).toBe(false);
+  });
+
+  it("refuses a renamed file with one side missing", () => {
+    expect(isRenderable("renamed", "a\n", null)).toBe(false);
+  });
+
+  it("refuses a file with no text on either side (binary or oversized)", () => {
+    expect(isRenderable("modified", null, null)).toBe(false);
+    expect(isRenderable("added", null, null)).toBe(false);
+    expect(isRenderable("deleted", null, null)).toBe(false);
+  });
+
+  it("accepts a modified file with both sides", () => {
+    expect(isRenderable("modified", "a\n", "b\n")).toBe(true);
+  });
+
+  it("accepts a renamed file with both sides", () => {
+    expect(isRenderable("renamed", "a\n", "a\n")).toBe(true);
+  });
+
+  it("accepts an added file with only its new text", () => {
+    expect(isRenderable("added", null, "hello\n")).toBe(true);
+  });
+
+  it("accepts a deleted file with only its old text", () => {
+    expect(isRenderable("deleted", "bye\n", null)).toBe(true);
+  });
+
+  it("accepts an added file that is empty", () => {
+    expect(isRenderable("added", null, "")).toBe(true);
+  });
+
+  it("accepts a modified file emptied on one side", () => {
+    expect(isRenderable("modified", "a\n", "")).toBe(true);
+  });
 });
 
-describe("diffToTexts", () => {
-  it("returns empty strings when content is absent", () => {
-    expect(diffToTexts(file({}))).toEqual({ original: "", modified: "" });
+describe("surfaceKindFor", () => {
+  it.each([
+    ["added", "modified-only"],
+    ["deleted", "original-only"],
+    ["modified", "diff"],
+    ["renamed", "diff"],
+  ] as const)("draws a %s file as %s", (status, kind) => {
+    expect(surfaceKindFor(status)).toBe(kind);
+  });
+});
+
+describe("changedLinesEdit", () => {
+  // What a Monaco model does with the edit: the range's text is replaced, and
+  // the lines are whatever the result splits into.
+  const applied = (shownLines: string[], edit: LineEdit): string[] => {
+    const { startLineNumber, startColumn, endLineNumber, endColumn } = edit.range;
+    const before = [
+      ...shownLines.slice(0, startLineNumber - 1),
+      shownLines[startLineNumber - 1].slice(0, startColumn - 1),
+    ].join("\n");
+    const after = [
+      shownLines[endLineNumber - 1].slice(endColumn - 1),
+      ...shownLines.slice(endLineNumber),
+    ].join("\n");
+    return (before + edit.text + after).split("\n");
+  };
+
+  const shown = ["one", "two", "three", "four", "five"];
+
+  it("is nothing when the text is the same", () => {
+    expect(changedLinesEdit(shown, "one\ntwo\nthree\nfour\nfive")).toBeNull();
+    expect(changedLinesEdit([""], "")).toBeNull();
   });
 
-  it("passes through both sides when present", () => {
-    const result = diffToTexts(
-      file({ originalContent: "a\nb", modifiedContent: "a\nc" }),
-    );
-    expect(result).toEqual({ original: "a\nb", modified: "a\nc" });
+  it("replaces only the line that changed", () => {
+    expect(changedLinesEdit(shown, "one\ntwo\nTHREE\nfour\nfive")).toEqual({
+      range: { startLineNumber: 3, startColumn: 1, endLineNumber: 3, endColumn: 6 },
+      text: "THREE",
+    });
   });
 
-  it("treats added files as empty original", () => {
-    const result = diffToTexts(
-      file({ status: "added", originalContent: null, modifiedContent: "hello\n" }),
-    );
-    expect(result).toEqual({ original: "", modified: "hello\n" });
+  it.each([
+    ["a changed run of lines", "one\n2\n3\n3b\nfour\nfive"],
+    ["lines added at the top", "zero\none\ntwo\nthree\nfour\nfive"],
+    ["lines added in the middle", "one\ntwo\nnew\nnewer\nthree\nfour\nfive"],
+    ["lines added at the end", "one\ntwo\nthree\nfour\nfive\nsix\nseven"],
+    ["a trailing newline added", "one\ntwo\nthree\nfour\nfive\n"],
+    ["lines removed at the top", "three\nfour\nfive"],
+    ["lines removed in the middle", "one\nfive"],
+    ["lines removed at the end", "one\ntwo"],
+    ["a repeated line removed", "one\ntwo\nthree\nfive"],
+    ["every line changed", "a\nb"],
+    ["all text removed", ""],
+  ])("reaches the new text for %s", (_case, text) => {
+    const edit = changedLinesEdit(shown, text);
+    expect(applied(shown, edit!)).toEqual(text.split("\n"));
   });
 
-  it("treats deleted files as empty modified", () => {
-    const result = diffToTexts(
-      file({ status: "deleted", originalContent: "bye\n", modifiedContent: null }),
-    );
-    expect(result).toEqual({ original: "bye\n", modified: "" });
+  it("reaches the new text from an empty file", () => {
+    const edit = changedLinesEdit([""], "one\ntwo\n");
+    expect(applied([""], edit!)).toEqual(["one", "two", ""]);
   });
 
-  it("returns empty strings on both sides for binary/oversized", () => {
-    const result = diffToTexts(
-      file({ originalContent: null, modifiedContent: null }),
-    );
-    expect(result).toEqual({ original: "", modified: "" });
+  it("leaves the lines around a change alone", () => {
+    const edit = changedLinesEdit(shown, "one\ntwo\nnew\nthree\nfour\nfive");
+    expect(edit).toEqual({
+      range: { startLineNumber: 3, startColumn: 1, endLineNumber: 3, endColumn: 1 },
+      text: "new\n",
+    });
+  });
+
+  it("reads line ends the way a Monaco model does", () => {
+    // A model's lines carry no line ends, whichever kind the file uses.
+    expect(changedLinesEdit(shown, "one\r\ntwo\r\nthree\r\nfour\r\nfive")).toBeNull();
+    expect(changedLinesEdit(shown, "one\rtwo\nthree\r\nfour\nfive")).toBeNull();
+  });
+
+  it("ignores a byte order mark, which a Monaco model never holds", () => {
+    expect(changedLinesEdit(shown, "\uFEFFone\ntwo\nthree\nfour\nfive")).toBeNull();
   });
 });
 

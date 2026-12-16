@@ -356,6 +356,10 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
             {monacoEnabled ? (
               <MonacoDiffBody
                 file={file}
+                content={{
+                  original: file.originalContent ?? null,
+                  modified: file.modifiedContent ?? null,
+                }}
                 viewMode={viewMode === "side-by-side" ? "side-by-side" : "inline"}
               />
             ) : (
