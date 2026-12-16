@@ -1,0 +1,53 @@
+src/components/changes/DiffFileCard.tsx
+  s_1a8626c48e4dac::t_de17e24084cd1e 9,282-285,359,364
+src-tauri/src/commands/diff.rs
+  s_1a8626c48e4dac::t_9a7b86302fa50a 1200-1231
+  s_1a8626c48e4dac::t_74f25dbec2d52e 2418-2691
+  s_1a8626c48e4dac::t_2ba76288b578bc 673-674
+  s_1a8626c48e4dac::t_9f22a8a7292503 30-45,52-58
+  s_1a8626c48e4dac::t_5b2ce1c63f7df7 2386
+  s_1a8626c48e4dac::t_4e996a8a61e182 218-219
+  s_1a8626c48e4dac::t_761d0c832d8cf4 645-646
+  s_1a8626c48e4dac::t_5ea199a81410c9 622-625,627
+  s_1a8626c48e4dac::t_bf0fa05cb09c20 1257-1270
+  s_1a8626c48e4dac::t_37a98a6ef5e6f3 338-348,350-363,365-368,371,373-377,380-381,387-412,423-424,429-430,437-438,446-447,450-451,454-457
+  s_1a8626c48e4dac::t_ecf976973d7acd 2398-2399,2403,2407-2408,2412,2415-2417
+  s_1a8626c48e4dac::t_6fde2ad476532f 59
+src/services/monaco/decorations.ts
+  s_1a8626c48e4dac::t_4067fd6833cda2 31-99
+src/harness/fixtures.ts
+  s_1a8626c48e4dac::t_57fe40f88a7cc4 32-33,35-37,571
+src-tauri/src/github_manager.rs
+  s_1a8626c48e4dac::t_981cc7b0ee543d 603-604
+src/harness/mockBackend.ts
+  s_1a8626c48e4dac::t_57fe40f88a7cc4 115-140,146-156,162-165,177,194,205-209
+src/hooks/useDiffContent.ts
+  s_1a8626c48e4dac::t_da2db2849c9df2 1-69
+src/api.ts
+  s_1a8626c48e4dac::t_9716c1972fe1f1 610-620
+src/types.ts
+  s_1a8626c48e4dac::t_06257bf5c3fa8d 463-468
+src/services/monaco/decorations.test.ts
+  s_1a8626c48e4dac::t_ce4271236807d5 2-4
+  s_1a8626c48e4dac::t_0777f720c14b9e 59-182
+src/components/changes/MonacoDiffBody.tsx
+  s_1a8626c48e4dac::t_3c52341c5ff155 4,13-15,266-268,273,275,288,337-339,347-349,353
+src-tauri/src/lib.rs
+  s_1a8626c48e4dac::t_08e9f8ac8f766a 570
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "541c97495f46abcc1dc08743d4be03d0b3228693",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
