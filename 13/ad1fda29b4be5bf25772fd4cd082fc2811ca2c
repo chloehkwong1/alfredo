@@ -1,0 +1,33 @@
+src/components/changes/DiffFileCard.tsx
+  s_1a8626c48e4dac::t_0721f8af6661b4 31-34,370,379
+  s_1a8626c48e4dac::t_3948040a009ccc 8,10,44-50,202-203,231-233,355-357,385-387,459-460
+src/components/changes/ChangesView.tsx
+  s_1a8626c48e4dac::t_b8df16ab3524da 4,13-15,433-456,484,520-522,558-559
+src/services/monaco/diffSurface.ts
+  s_1a8626c48e4dac::t_a6d85512bbde6c 5,37,60-66,76,83-97,104,109-119,176,180
+src/harness/diffHarness.tsx
+  s_1a8626c48e4dac::t_0721f8af6661b4 106
+src/services/monaco/loader.ts
+  s_1a8626c48e4dac::t_b8df16ab3524da 50-51,110-120,122-126,128,130
+src/components/changes/MonacoDiffBody.tsx
+  s_1a8626c48e4dac::t_1dbca46ac08b7d 11-12,16-19,27-34,76-83,98,100,103,113,116,118-119,130-142,149,160,174,177-194,206
+src/components/changes/ChangesToolbar.tsx
+  s_1a8626c48e4dac::t_b8df16ab3524da 2,45-46,188,248-268
+  s_1a8626c48e4dac::t_47d4738254accd 269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "13ad1fda29b4be5bf25772fd4cd082fc2811ca2c",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
