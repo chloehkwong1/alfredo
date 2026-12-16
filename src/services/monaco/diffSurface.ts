@@ -2,6 +2,7 @@ import type { editor } from "monaco-editor";
 import type { DiffViewMode } from "../../types";
 import { changedLinesEdit } from "./decorations";
 import type { loadMonaco } from "./loader";
+import type { DiffLayout } from "./renderer";
 
 export type MonacoDiffMode = Extract<DiffViewMode, "inline" | "side-by-side">;
 
@@ -33,7 +34,7 @@ function editContextOverride(): boolean | undefined {
 }
 
 /** What every editor in the diff view is set up with, one-sided or two. */
-function editorOptions(): editor.IEditorConstructionOptions {
+function editorOptions(layout: DiffLayout): editor.IEditorConstructionOptions {
   return {
     readOnly: true,
     // Marks Monaco's hidden input textarea `readonly`, so typing never
@@ -56,14 +57,13 @@ function editorOptions(): editor.IEditorConstructionOptions {
     minimap: { enabled: false },
     scrollBeyondLastLine: false,
     automaticLayout: true,
-    // Disable Monaco's internal vertical scroll so the host page handles it.
-    // Host height is sized to content, so there is nothing to scroll inside
-    // the editor — but Monaco still captures wheel events by default.
-    scrollbar: {
-      vertical: "hidden",
-      alwaysConsumeMouseWheel: false,
-      handleMouseWheel: false,
-    },
+    scrollbar: layout === "fill"
+      // The host is as tall as the card body, so the editor scrolls itself.
+      ? { vertical: "auto", handleMouseWheel: true }
+      // Disable Monaco's internal vertical scroll so the host page handles it.
+      // Host height is sized to content, so there is nothing to scroll inside
+      // the editor — but Monaco still captures wheel events by default.
+      : { vertical: "hidden", alwaysConsumeMouseWheel: false, handleMouseWheel: false },
     showFoldingControls: "always",
   };
 }
@@ -73,10 +73,25 @@ function editorOptions(): editor.IEditorConstructionOptions {
  * mis-align across panes, so Monaco can't safely collapse runs of unchanged
  * code). Wrap only when rendering inline.
  */
-export function layoutOptions(viewMode: MonacoDiffMode): editor.IDiffEditorOptions {
+export function viewModeOptions(viewMode: MonacoDiffMode): editor.IDiffEditorOptions {
   return {
     renderSideBySide: viewMode === "side-by-side",
     diffWordWrap: viewMode === "side-by-side" ? "off" : "inherit",
+  };
+}
+
+/**
+ * Runs of unchanged lines are folded away, unless the whole file is asked
+ * for. Folding again after that starts from every region closed.
+ */
+export function unchangedRegionOptions(showFullFile: boolean): editor.IDiffEditorOptions {
+  return {
+    hideUnchangedRegions: {
+      enabled: !showFullFile,
+      minimumLineCount: 3,
+      contextLineCount: 3,
+      revealLineCount: 20,
+    },
   };
 }
 
@@ -86,13 +101,22 @@ export function mountDiffEditor(
   original: string,
   modified: string,
   language: string,
-  viewMode: MonacoDiffMode,
+  view: { viewMode: MonacoDiffMode; layout: DiffLayout; showFullFile: boolean },
 ): DiffSurface {
   const originalModel = monaco.editor.createModel(original, language);
   const modifiedModel = monaco.editor.createModel(modified, language);
   const diffEditor = monaco.editor.createDiffEditor(host, {
-    ...editorOptions(),
-    ...layoutOptions(viewMode),
+    ...editorOptions(view.layout),
+    ...viewModeOptions(view.viewMode),
+    ...unchangedRegionOptions(view.showFullFile),
+    // The strip beside the scrollbar with a mark for each change. It maps the
+    // whole file onto the editor's height, which only means something when
+    // the editor scrolls.
+    renderOverviewRuler: view.layout === "fill",
+    // A diff editor turns sticky scroll off on its sides only while unchanged
+    // regions are folded (`diffEditorEditors.js`, `_adjustOptionsForSubEditor`).
+    // Off with the whole file shown too, as in every other editor in the view.
+    stickyScroll: { enabled: false },
     originalEditable: false,
     renderIndicators: false,
     renderMarginRevertIcon: false,
@@ -105,12 +129,6 @@ export function mountDiffEditor(
     // the renderer thread; acceptable for now.
     maxComputationTime: 0,
     maxFileSize: 0,
-    hideUnchangedRegions: {
-      enabled: true,
-      minimumLineCount: 3,
-      contextLineCount: 3,
-      revealLineCount: 20,
-    },
   });
   diffEditor.setModel({ original: originalModel, modified: modifiedModel });
   return {
@@ -155,10 +173,11 @@ export function mountOneSidedEditor(
   side: "original" | "modified",
   text: string,
   language: string,
+  layout: DiffLayout,
 ): DiffSurface {
   const model = monaco.editor.createModel(text, language);
   const oneSided = monaco.editor.create(host, {
-    ...editorOptions(),
+    ...editorOptions(layout),
     model,
     // What a diff editor sets on each of its sides whatever it is given
     // (`diffEditorEditors.js`, `_adjustOptionsForSubEditor`). Without them a

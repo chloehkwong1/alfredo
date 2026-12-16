@@ -5,7 +5,9 @@ import { useThemeMode } from "../../hooks/useThemeMode";
 import { UnifiedDiffBody } from "./UnifiedDiffBody";
 import { SplitDiffBody } from "./SplitDiffBody";
 import { MonacoDiffBody } from "./MonacoDiffBody";
+import type { ChangeNavigator } from "./MonacoDiffBody";
 import { useMonacoDiffEnabled } from "../../services/monaco/renderer";
+import type { DiffLayout } from "../../services/monaco/renderer";
 import { useDiffContent } from "../../hooks/useDiffContent";
 import { MarkdownView } from "./MarkdownView";
 import { AnnotationInput } from "./AnnotationInput";
@@ -26,6 +28,10 @@ function isStickyDisabled(): boolean {
     && window.localStorage.getItem("alfredo:no-sticky-diff") === "1";
 }
 
+// The body of a card that fills the view: it takes the height the header
+// leaves, and scrolls what does not fit in it.
+const FILLED_BODY_CLASS = "bg-bg-primary flex-1 min-h-0 overflow-auto";
+
 function isMarkdownPath(path: string): boolean {
   return /\.(md|markdown|mdx)$/i.test(path);
 }
@@ -35,6 +41,13 @@ interface DiffFileCardProps {
   expanded: boolean;
   onToggleExpanded: (path: string) => void;
   viewMode: DiffViewMode;
+  /** "fill": the only card in the view. Drawn by Monaco, it is as tall as the
+   *  view and its body scrolls. "stacked": one card of several on a page that
+   *  scrolls. */
+  layout: DiffLayout;
+  /** Holds the way to step through this file's changes while Monaco draws its
+   *  diff, `null` otherwise. */
+  changeNavRef?: React.MutableRefObject<ChangeNavigator | null>;
   annotations: Annotation[];
   activeAnnotationLine: { filePath: string; lineNumber: number; side: import("../../types").DiffSide } | null;
   onAddAnnotation: (filePath: string, lineNumber: number, side: import("../../types").DiffSide) => void;
@@ -186,6 +199,8 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
       expanded,
       onToggleExpanded,
       viewMode,
+      layout,
+      changeNavRef,
       annotations,
       activeAnnotationLine,
       onAddAnnotation,
@@ -213,7 +228,9 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
 
     const isMarkdown = isMarkdownPath(file.path);
     const supportsRendered = isMarkdown && file.status !== "deleted";
-    const monacoEnabled = useMonacoDiffEnabled("stacked");
+    const monacoEnabled = useMonacoDiffEnabled(layout);
+    // The legacy renderer has one layout: the page scrolls, whatever is asked for.
+    const fills = layout === "fill" && monacoEnabled;
     const fileViewMode = useFileViewModeStore((s) => s.modes[file.path] ?? "diff");
     const setModeForPath = useFileViewModeStore((s) => s.setMode);
     const setFileViewMode = useCallback(
@@ -335,7 +352,9 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
         cardRef.current = node;
         if (typeof ref === "function") ref(node);
         else if (ref) (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
-      }} className={expanded ? "" : "border-b border-border-default"}>
+      }} className={expanded
+        ? (fills ? "flex flex-col flex-1 min-h-0" : "")
+        : "border-b border-border-default"}>
         <DiffFileHeader
           file={file}
           expanded={expanded}
@@ -348,7 +367,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
 
         {/* Body — deferred until card has been in/near viewport */}
         {expanded && hasBeenVisible && supportsRendered && fileViewMode === "rendered" && (
-          <div className="bg-bg-primary">
+          <div className={fills ? FILLED_BODY_CLASS : "bg-bg-primary"}>
             <MarkdownView
               repoPath={repoPath}
               filePath={file.path}
@@ -357,12 +376,15 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
           </div>
         )}
         {showsDiff && (
-          <div className="bg-bg-primary overflow-x-auto">
+          <div className={fills ? FILLED_BODY_CLASS : "bg-bg-primary overflow-x-auto"}>
             {monacoEnabled ? (
               <MonacoDiffBody
                 file={file}
                 content={diffContent}
                 viewMode={viewMode === "side-by-side" ? "side-by-side" : "inline"}
+                layout={layout}
+                showFullFile={autoExpandAll === true}
+                changeNavRef={changeNavRef}
               />
             ) : (
               <LegacyDiffBody
@@ -434,6 +456,8 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
   prev.file.path === next.file.path &&
   prev.expanded === next.expanded &&
   prev.viewMode === next.viewMode &&
+  prev.layout === next.layout &&
+  prev.changeNavRef === next.changeNavRef &&
   prev.repoPath === next.repoPath &&
   prev.commitHash === next.commitHash &&
   prev.annotations.length === next.annotations.length &&

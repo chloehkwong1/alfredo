@@ -47,7 +47,8 @@ export function loadMonaco(): Promise<MonacoNamespace> {
   monacoPromise = Promise.all([import("monaco-editor"), import("./grammars")]).then(
     ([monaco, { registerTomlAndErb }]) => {
       turnOffValidation(monaco);
-      unbindFindAndCommandPalette(monaco);
+      removeDefaultKeys(monaco, FIND_AND_COMMAND_PALETTE_COMMANDS);
+      removeDefaultKeys(monaco, F7_COMMANDS);
       registerTomlAndErb(monaco.languages);
       keepMonacoOnAppTheme(monaco.editor);
       return monaco;
@@ -106,15 +107,26 @@ const FIND_AND_COMMAND_PALETTE_COMMANDS = [
   "editor.action.quickCommand",
 ];
 
+// Monaco's four commands on F7 / ⇧F7. In a diff editor the key opens the
+// accessible diff viewer, a line-by-line panel over the editor; with the
+// cursor on a highlighted word it jumps to the word's next occurrence.
+// Alfredo's F7 goes to the next / previous change (ChangesView).
+const F7_COMMANDS = [
+  "editor.action.accessibleDiffViewer.next",
+  "editor.action.accessibleDiffViewer.prev",
+  "editor.action.wordHighlight.next",
+  "editor.action.wordHighlight.prev",
+];
+
 /**
- * Alfredo has its own search bar, so Monaco's find widget must never open.
- * Monaco has no option for that; a "-command" rule with no key removes every
- * default keybinding of the command, on every platform. The keys then match
- * nothing in Monaco, which leaves the event to bubble to Alfredo's own
- * window-level shortcuts.
+ * Alfredo has its own search bar, so Monaco's find widget must never open,
+ * and its own meaning for F7. Monaco has no option for either; a "-command"
+ * rule with no key removes every default keybinding of the command, on every
+ * platform. The keys then match nothing in Monaco, which leaves the event to
+ * bubble to Alfredo's own window-level shortcuts.
  */
-function unbindFindAndCommandPalette(monaco: MonacoNamespace): void {
+function removeDefaultKeys(monaco: MonacoNamespace, commands: string[]): void {
   monaco.editor.addKeybindingRules(
-    FIND_AND_COMMAND_PALETTE_COMMANDS.map((command) => ({ keybinding: 0, command: `-${command}` })),
+    commands.map((command) => ({ keybinding: 0, command: `-${command}` })),
   );
 }

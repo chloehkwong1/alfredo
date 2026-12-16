@@ -103,7 +103,7 @@ window.__alfredoHarness = {
 const renderer = choice("renderer", ["monaco", "legacy"]);
 setMonacoDiffOverride(renderer === "monaco" ? "on" : renderer === "legacy" ? "off" : null);
 
-// MonacoDiffBody reads this key when it mounts an editor.
+// The diff view reads this key when it mounts a Monaco editor (`diffSurface.ts`).
 const EDIT_CONTEXT_KEY = "alfredo:monaco-edit-context";
 const editContext = choice("editContext", ["0", "1"]);
 if (editContext) {

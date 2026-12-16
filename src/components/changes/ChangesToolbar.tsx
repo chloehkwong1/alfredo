@@ -1,5 +1,5 @@
 import React from "react";
-import { Search, Maximize2, Minimize2, MessageSquare, Copy, Check, ArrowUpRight, MoreHorizontal } from "lucide-react";
+import { Search, Maximize2, Minimize2, MessageSquare, Copy, Check, ArrowUp, ArrowDown, ArrowUpRight, MoreHorizontal } from "lucide-react";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import {
@@ -42,6 +42,8 @@ interface ChangesToolbarProps {
   navigateMatch: (dir: "prev" | "next") => void;
   expandFullFile: boolean;
   setExpandFullFile: (v: boolean) => void;
+  /** When set, the focused file's toolbar shows previous / next change arrows. */
+  onNavigateChange?: (dir: "next" | "previous") => void;
   copiedPath: boolean;
   copyPath: (text: string) => void;
   expandAll: () => void;
@@ -183,6 +185,7 @@ function ChangesToolbar({
   navigateMatch,
   expandFullFile,
   setExpandFullFile,
+  onNavigateChange,
   copiedPath,
   copyPath,
   expandAll,
@@ -241,6 +244,28 @@ function ChangesToolbar({
                 Open in {EDITOR_LABELS[appConfig.preferredEditor] ?? "editor"}
                 <ArrowUpRight size={11} />
               </button>
+            )}
+            {onNavigateChange && (
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  aria-label="Previous change"
+                  title="Previous change (⇧F7)"
+                  className="w-[22px] h-[22px] rounded grid place-items-center text-text-tertiary hover:text-text-primary hover:bg-bg-hover transition-colors"
+                  onClick={() => onNavigateChange("previous")}
+                >
+                  <ArrowUp size={14} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next change"
+                  title="Next change (F7)"
+                  className="w-[22px] h-[22px] rounded grid place-items-center text-text-tertiary hover:text-text-primary hover:bg-bg-hover transition-colors"
+                  onClick={() => onNavigateChange("next")}
+                >
+                  <ArrowDown size={14} />
+                </button>
+              </div>
             )}
             <ViewModeToggle
               diffViewMode={diffViewMode}

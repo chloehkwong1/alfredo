@@ -5,13 +5,18 @@ import type { DiffContent } from "../../hooks/useDiffContent";
 import { loadMonaco } from "../../services/monaco/loader";
 import { isRenderable, surfaceKindFor } from "../../services/monaco/decorations";
 import {
-  layoutOptions,
   mountDiffEditor,
   mountOneSidedEditor,
   showText,
+  unchangedRegionOptions,
+  viewModeOptions,
 } from "../../services/monaco/diffSurface";
 import type { DiffSurface, MonacoDiffMode } from "../../services/monaco/diffSurface";
 import { pathToLanguageId } from "../../services/monaco/languages";
+import type { DiffLayout } from "../../services/monaco/renderer";
+
+/** Moves the view to the next or the previous change in the file. */
+export type ChangeNavigator = (dir: "next" | "previous") => void;
 
 export interface MonacoDiffBodyProps {
   file: DiffFile;
@@ -19,6 +24,14 @@ export interface MonacoDiffBodyProps {
    *  or why there is none yet. */
   content: DiffContent;
   viewMode: MonacoDiffMode;
+  /** "fill": the editor is as tall as the element around it and scrolls
+   *  itself. "stacked": it is as tall as its text and the page scrolls. */
+  layout: DiffLayout;
+  /** Show the unchanged lines too, not just the changes and their context. */
+  showFullFile: boolean;
+  /** Holds the way to step through this file's changes while its diff is
+   *  drawn, `null` otherwise. An added or deleted file has none to step through. */
+  changeNavRef?: React.MutableRefObject<ChangeNavigator | null>;
 }
 
 function debugEnabled(): boolean {
@@ -60,7 +73,14 @@ function attachProbe(
   return disposables;
 }
 
-export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps) {
+export function MonacoDiffBody({
+  file,
+  content,
+  viewMode,
+  layout,
+  showFullFile,
+  changeNavRef,
+}: MonacoDiffBodyProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The mounted editors: `null` until Monaco has loaded, and again once they
   // are disposed. Held in state so that an effect working on them runs again
@@ -75,12 +95,12 @@ export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps)
 
   // Monaco loads asynchronously, so the editors mount with whatever the props
   // are by then, not what they were when the mount started.
-  const latestRef = useRef({ original, modified, viewMode });
+  const latestRef = useRef({ original, modified, viewMode, showFullFile });
   useEffect(() => {
-    latestRef.current = { original, modified, viewMode };
+    latestRef.current = { original, modified, viewMode, showFullFile };
   });
 
-  // Mount the editors once per file.
+  // Mount the editors once per file and layout.
   useEffect(() => {
     if (!renderable) return;
     let disposed = false;
@@ -90,13 +110,13 @@ export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps)
       if (disposed || !hostRef.current) return;
       const host = hostRef.current;
       // Renderable, so each side this kind of file draws has text.
-      const { original, modified } = latestRef.current;
+      const { original, modified, viewMode, showFullFile } = latestRef.current;
       const language = pathToLanguageId(file.path);
       const created = surfaceKind === "diff"
-        ? mountDiffEditor(monaco, host, original!, modified!, language, latestRef.current.viewMode)
+        ? mountDiffEditor(monaco, host, original!, modified!, language, { viewMode, layout, showFullFile })
         : surfaceKind === "modified-only"
-          ? mountOneSidedEditor(monaco, host, "modified", modified!, language)
-          : mountOneSidedEditor(monaco, host, "original", original!, language);
+          ? mountOneSidedEditor(monaco, host, "modified", modified!, language, layout)
+          : mountOneSidedEditor(monaco, host, "original", original!, language, layout);
       mounted = created;
       const editors = [created.original, created.modified].filter((side) => side !== null);
 
@@ -107,20 +127,26 @@ export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps)
         side.getContribution("editor.contrib.readOnlyMessageController")?.dispose();
       }
 
-      // The host is as tall as the text, so the page scrolls, not the editor.
-      const fitHostToContent = () => {
-        host.style.height = `${Math.max(...editors.map((side) => side.getContentHeight()))}px`;
-      };
-      for (const side of editors) {
-        disposables.push(side.onDidContentSizeChange(fitHostToContent));
+      if (layout === "stacked") {
+        // The host is as tall as the text, so the page scrolls, not the editor.
+        const fitHostToContent = () => {
+          host.style.height = `${Math.max(...editors.map((side) => side.getContentHeight()))}px`;
+        };
+        for (const side of editors) {
+          disposables.push(side.onDidContentSizeChange(fitHostToContent));
+        }
+        fitHostToContent();
+      } else {
+        // The host is as tall as the element around it. A height left on it
+        // by the stacked layout would hold it at the text's height instead.
+        host.style.height = "";
       }
-      fitHostToContent();
 
       if (debugEnabled()) {
         if (created.original) disposables.push(...attachProbe(file.path, "original", created.original));
         if (created.modified) disposables.push(...attachProbe(file.path, "modified", created.modified));
         // eslint-disable-next-line no-console
-        console.log(`[monaco:${file.path}] ready — ${surfaceKind}, viewMode=${latestRef.current.viewMode}`);
+        console.log(`[monaco:${file.path}] ready — ${surfaceKind}, viewMode=${viewMode}, layout=${layout}`);
       }
       setSurface(created);
     });
@@ -131,7 +157,7 @@ export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps)
       mounted?.dispose();
       setSurface(null);
     };
-  }, [file.path, renderable, surfaceKind]);
+  }, [file.path, renderable, surfaceKind, layout]);
 
   // The diff data is fetched again every few seconds and arrives as new
   // objects each time. Only a side whose text really changed touches its
@@ -145,8 +171,26 @@ export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps)
   // Toggle view mode without remounting. A one-sided file has no second side
   // to put beside the first, so the toggle changes nothing for it.
   useEffect(() => {
-    surface?.diffEditor?.updateOptions(layoutOptions(viewMode));
+    surface?.diffEditor?.updateOptions(viewModeOptions(viewMode));
   }, [surface, viewMode]);
+
+  // "Show full file" and back, without remounting. A one-sided file is
+  // always shown whole.
+  useEffect(() => {
+    surface?.diffEditor?.updateOptions(unchangedRegionOptions(showFullFile));
+  }, [surface, showFullFile]);
+
+  // Next / previous change. Monaco moves the cursor to the change's first
+  // line on the modified side and scrolls it to the middle of the editor,
+  // going round from the last change to the first.
+  useEffect(() => {
+    const diffEditor = surface?.diffEditor;
+    if (!changeNavRef || !diffEditor) return;
+    changeNavRef.current = (dir) => diffEditor.goToDiff(dir);
+    return () => {
+      changeNavRef.current = null;
+    };
+  }, [surface, changeNavRef]);
 
   if (content.status === "loading") {
     return <div className="px-4 py-3 text-sm text-text-secondary">Loading file…</div>;
@@ -159,5 +203,5 @@ export function MonacoDiffBody({ file, content, viewMode }: MonacoDiffBodyProps)
     );
   }
 
-  return <div ref={hostRef} className="w-full" />;
+  return <div ref={hostRef} className={layout === "fill" ? "w-full h-full overflow-hidden" : "w-full"} />;
 }

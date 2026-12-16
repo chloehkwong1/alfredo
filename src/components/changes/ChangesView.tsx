@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { DiffFileCard } from "./DiffFileCard";
+import type { ChangeNavigator } from "./MonacoDiffBody";
 import { useDiscardChanges } from "./useDiscardChanges";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { usePrStore } from "../../stores/prStore";
@@ -9,6 +10,9 @@ import { useChangesData } from "../../hooks/useChangesData";
 import { useGitUser } from "../../hooks/useGitUser";
 import { useFileNavigation } from "../../hooks/useFileNavigation";
 import { useDiffSearch } from "../../hooks/useDiffSearch";
+import { useLayoutStore } from "../../stores/layoutStore";
+import { useMonacoDiffEnabled } from "../../services/monaco/renderer";
+import type { DiffLayout } from "../../services/monaco/renderer";
 
 import { sendPrCommentToClaude } from "../../services/sendPrCommentToClaude";
 import { ensureAgentSession, writeToSession, focusAgentTab } from "../../services/agentMessenger";
@@ -426,6 +430,30 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
 
   const filesToRender = focusedFile ? [focusedFile] : displayFiles;
 
+  // One focused file drawn by Monaco fills the tab, and its editor scrolls
+  // itself. Anything else is a page of cards that scrolls as a whole.
+  const layout: DiffLayout = filesToRender.length === 1 && focusedFilePath ? "fill" : "stacked";
+  const monacoFills = useMonacoDiffEnabled(layout) && layout === "fill";
+
+  const changeNavRef = useRef<ChangeNavigator | null>(null);
+  const navigateChange = useCallback<ChangeNavigator>((dir) => changeNavRef.current?.(dir), []);
+
+  // F7 / Shift+F7 go to the next / previous change. On window and gated by
+  // activePaneId, like the search keys in useDiffSearch: the key works with
+  // focus in the editor or anywhere else, but only for the active pane.
+  // Monaco's own F7 commands are unbound in the loader, so the key gets here.
+  useEffect(() => {
+    if (!monacoFills) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key !== "F7" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (useLayoutStore.getState().activePaneId[worktreeId] !== paneId) return;
+      e.preventDefault();
+      navigateChange(e.shiftKey ? "previous" : "next");
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [monacoFills, navigateChange, worktreeId, paneId]);
+
   const activeCommitHash =
     viewMode === "commits" && selectedCommitIndex !== null && allCommits[selectedCommitIndex]
       ? allCommits[selectedCommitIndex].hash
@@ -453,6 +481,7 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
             navigateMatch={navigateMatch}
             expandFullFile={expandFullFile}
             setExpandFullFile={setExpandFullFile}
+            onNavigateChange={monacoFills ? navigateChange : undefined}
             copiedPath={copiedPath}
             copyPath={copyPath}
             expandAll={expandAll}
@@ -488,7 +517,9 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
               }
             />
           )}
-          <div className="flex-1 overflow-y-auto min-w-0">
+          <div className={monacoFills
+            ? "flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
+            : "flex-1 overflow-y-auto min-w-0"}>
             {/* Uncommitted section header with Discard All */}
             {!focusedFilePath && viewMode === "changes" && uncommittedFiles.length > 0 && (
               <div className="flex items-center gap-2 px-3 py-1.5 bg-bg-secondary border-b border-border-default">
@@ -524,6 +555,8 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
                 autoExpandAll={focusedFilePath ? expandFullFile : undefined}
                 onToggleExpanded={handleToggleExpanded}
                 viewMode={diffViewMode}
+                layout={layout}
+                changeNavRef={monacoFills ? changeNavRef : undefined}
                 annotations={annotations}
                 activeAnnotationLine={activeAnnotationLine}
                 onAddAnnotation={handleAddAnnotation}
