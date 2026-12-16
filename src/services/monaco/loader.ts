@@ -6,8 +6,8 @@ import JsonWorker from "monaco-editor/language/json/json.worker.js?worker";
 import CssWorker from "monaco-editor/language/css/css.worker.js?worker";
 import HtmlWorker from "monaco-editor/language/html/html.worker.js?worker";
 
-import { ALFREDO_DARK_THEME, ALFREDO_LIGHT_THEME } from "../../components/changes/MonacoTheme";
-import { readCurrentThemeMode } from "../../lib/themeMeta";
+import { registerTomlAndErb } from "./grammars";
+import { keepMonacoOnAppTheme } from "./theme";
 
 type MonacoNamespace = typeof import("monaco-editor");
 
@@ -45,22 +45,70 @@ export function loadMonaco(): Promise<MonacoNamespace> {
   };
 
   monacoPromise = import("monaco-editor").then((monaco) => {
-    monaco.editor.defineTheme("alfredo-dark", ALFREDO_DARK_THEME);
-    monaco.editor.defineTheme("alfredo-light", ALFREDO_LIGHT_THEME);
-    monaco.editor.setTheme(readCurrentThemeMode() === "light" ? "alfredo-light" : "alfredo-dark");
+    turnOffValidation(monaco);
+    unbindFindAndCommandPalette(monaco);
+    registerTomlAndErb(monaco.languages);
+    keepMonacoOnAppTheme(monaco.editor);
     return monaco;
   });
 
   return monacoPromise;
 }
 
-/** Flip the global Monaco theme on app-theme change. No-op if Monaco was
- *  never loaded — loadMonaco() picks the right theme at load time. */
-export function applyMonacoThemeForMode(mode: "light" | "dark"): void {
-  if (!monacoPromise) return;
-  monacoPromise
-    .then((monaco) => {
-      monaco.editor.setTheme(mode === "light" ? "alfredo-light" : "alfredo-dark");
-    })
-    .catch(() => {});
+/**
+ * A diff is read, not edited: no language-service markers, no squiggles.
+ *
+ * With `diagnostics` off a language mode never creates its diagnostics
+ * adapter. `setDiagnosticsOptions` / `setOptions({ validate: false })` would
+ * hide the markers too, but keep the adapter, which still calls the language
+ * worker for every model on every content change. Monaco 0.57's HTML mode has
+ * no diagnostics adapter; the flag is set there so it stays off if one appears.
+ */
+function turnOffValidation({ typescript, json, css, html }: MonacoNamespace): void {
+  withoutDiagnostics(typescript.typescriptDefaults);
+  withoutDiagnostics(typescript.javascriptDefaults);
+  withoutDiagnostics(json.jsonDefaults);
+  withoutDiagnostics(css.cssDefaults);
+  withoutDiagnostics(css.scssDefaults);
+  withoutDiagnostics(css.lessDefaults);
+  withoutDiagnostics(html.htmlDefaults);
+}
+
+function withoutDiagnostics<Mode extends { readonly diagnostics?: boolean }>(defaults: {
+  readonly modeConfiguration: Mode;
+  setModeConfiguration(modeConfiguration: Mode): void;
+}): void {
+  defaults.setModeConfiguration({ ...defaults.modeConfiguration, diagnostics: false });
+}
+
+// Every command in Monaco's find contribution that has a default key and
+// either opens the find widget (⌘F, ⌘G / F3, ⌘E, ⌥⌘F …) or flashes its options
+// (⌥⌘C / W / R / L / P), plus the F1 command palette, which lists "Find".
+const FIND_AND_COMMAND_PALETTE_COMMANDS = [
+  "actions.find",
+  "actions.findWithSelection",
+  "editor.action.startFindReplaceAction",
+  "editor.action.nextMatchFindAction",
+  "editor.action.previousMatchFindAction",
+  "editor.action.nextSelectionMatchFindAction",
+  "editor.action.previousSelectionMatchFindAction",
+  "toggleFindCaseSensitive",
+  "toggleFindWholeWord",
+  "toggleFindRegex",
+  "toggleFindInSelection",
+  "togglePreserveCase",
+  "editor.action.quickCommand",
+];
+
+/**
+ * Alfredo has its own search bar, so Monaco's find widget must never open.
+ * Monaco has no option for that; a "-command" rule with no key removes every
+ * default keybinding of the command, on every platform. The keys then match
+ * nothing in Monaco, which leaves the event to bubble to Alfredo's own
+ * window-level shortcuts.
+ */
+function unbindFindAndCommandPalette(monaco: MonacoNamespace): void {
+  monaco.editor.addKeybindingRules(
+    FIND_AND_COMMAND_PALETTE_COMMANDS.map((command) => ({ keybinding: 0, command: `-${command}` })),
+  );
 }

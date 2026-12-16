@@ -26,6 +26,16 @@ function debugEnabled(): boolean {
 }
 
 /**
+ * Which input mode Monaco uses, for checking both: `localStorage
+ * "alfredo:monaco-edit-context"` set to "0" forces the hidden textarea, "1"
+ * the EditContext API. Unset leaves Monaco's default.
+ */
+function editContextOverride(): boolean | undefined {
+  const value = window.localStorage.getItem("alfredo:monaco-edit-context");
+  return value === "1" ? true : value === "0" ? false : undefined;
+}
+
+/**
  * Per-editor instrumentation: logs content size, visible ranges, line count,
  * and view-zone count whenever they change. Enable with
  * `localStorage.setItem("alfredo:monaco-debug","1")` and reload.
@@ -80,6 +90,11 @@ export function MonacoDiffBody({ file, viewMode }: MonacoDiffBodyProps) {
       const instance = monaco.editor.createDiffEditor(host, {
         readOnly: true,
         originalEditable: false,
+        // Marks Monaco's hidden input textarea `readonly`, so typing never
+        // reaches the editor. Its EditContext input has no such switch.
+        domReadOnly: true,
+        contextmenu: false,
+        editContext: editContextOverride(),
         renderSideBySide: viewMode === "side-by-side",
         renderIndicators: false,
         renderMarginRevertIcon: false,
@@ -104,7 +119,9 @@ export function MonacoDiffBody({ file, viewMode }: MonacoDiffBodyProps) {
         bracketPairColorization: { enabled: true },
         guides: { bracketPairs: false, indentation: true },
         wordWrap: "on",
-        fontSize: 13,
+        // Same density as the legacy renderer's `font-mono text-xs leading-5`.
+        fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim(),
+        fontSize: 12,
         lineHeight: 20,
         minimap: { enabled: false },
         scrollBeyondLastLine: false,
@@ -127,6 +144,13 @@ export function MonacoDiffBody({ file, viewMode }: MonacoDiffBodyProps) {
       });
       instance.setModel({ original: originalModel, modified: modifiedModel });
       editorRef.current = instance;
+
+      // Typing, pasting or deleting in a read-only editor pops up "Cannot edit
+      // in read-only editor". No option turns that off (`readOnlyMessage` only
+      // changes the text), so drop the contribution that shows it.
+      for (const side of [instance.getOriginalEditor(), instance.getModifiedEditor()]) {
+        side.getContribution("editor.contrib.readOnlyMessageController")?.dispose();
+      }
 
       const updateHeight = () => {
         const oh = instance.getOriginalEditor().getContentHeight();

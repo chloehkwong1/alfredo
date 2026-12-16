@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { diffToTexts } from "./decorations";
+import { pathToLanguageId } from "./languages";
 import type { DiffFile } from "../../types";
 
 const file = (overrides: Partial<DiffFile>): DiffFile => ({
@@ -42,5 +43,52 @@ describe("diffToTexts", () => {
       file({ originalContent: null, modifiedContent: null }),
     );
     expect(result).toEqual({ original: "", modified: "" });
+  });
+});
+
+describe("pathToLanguageId", () => {
+  // One path per extension the legacy renderer highlights
+  // (`getLangFromPath` in services/syntaxHighlighter.ts), with the Monaco
+  // language that must colour it.
+  it.each([
+    ["src/app.ts", "typescript"],
+    ["src/App.tsx", "typescript"],
+    ["src/app.js", "javascript"],
+    ["src/App.jsx", "javascript"],
+    ["src-tauri/src/lib.rs", "rust"],
+    ["package.json", "json"],
+    ["src/styles/theme.css", "css"],
+    ["index.html", "html"],
+    ["README.md", "markdown"],
+    ["config/locales/en.yaml", "yaml"],
+    ["config/locales/en.yml", "yaml"],
+    ["scripts/setup.sh", "shell"],
+    ["scripts/setup.bash", "shell"],
+    ["scripts/setup.zsh", "shell"],
+    ["tools/report.py", "python"],
+    ["cmd/main.go", "go"],
+    ["db/structure.sql", "sql"],
+    ["app/models/shift.rb", "ruby"],
+    ["lib/tasks/import.rake", "ruby"],
+    ["florence.gemspec", "ruby"],
+  ])("highlights %s as %s", (path, languageId) => {
+    expect(pathToLanguageId(path)).toBe(languageId);
+  });
+
+  it("highlights TOML with the TOML grammar", () => {
+    expect(pathToLanguageId("foo.toml")).toBe("toml");
+  });
+
+  it("highlights ERB templates with the ERB grammar, whatever they render", () => {
+    expect(pathToLanguageId("x.html.erb")).toBe("erb");
+  });
+
+  it("ignores the case of the extension", () => {
+    expect(pathToLanguageId("Cargo.TOML")).toBe("toml");
+  });
+
+  it("renders unknown extensions as plain text", () => {
+    expect(pathToLanguageId("notes.xyz")).toBe("plaintext");
+    expect(pathToLanguageId("Makefile")).toBe("plaintext");
   });
 });

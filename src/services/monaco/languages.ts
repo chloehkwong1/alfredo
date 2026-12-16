@@ -7,6 +7,9 @@ export const BUNDLED_LANGUAGES = [
   "sql", "ruby",
 ] as const;
 
+// Every extension the legacy renderer highlights (`getLangFromPath` in
+// services/syntaxHighlighter.ts) maps to a language Monaco has a grammar for:
+// its own, or `toml` / `erb` from ./grammars.
 const EXTENSION_MAP: Record<string, string> = {
   ts: "typescript", tsx: "typescript", mts: "typescript", cts: "typescript",
   js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript",
@@ -21,7 +24,8 @@ const EXTENSION_MAP: Record<string, string> = {
   py: "python",
   go: "go",
   sql: "sql",
-  rb: "ruby", erb: "ruby",
+  rb: "ruby", rake: "ruby", gemspec: "ruby",
+  erb: "erb",
 };
 
 export function pathToLanguageId(path: string): string {

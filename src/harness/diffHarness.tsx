@@ -27,7 +27,8 @@ import "../styles/globals.css";
  *   renderer=monaco|legacy    (default: the app's own default)
  *   mode=inline|side-by-side  (default: the app config's default)
  *   theme=<data-theme id>     (default: warm-dark)
- *   editContext=0|1           read by MonacoDiffBody through `__alfredoHarness`
+ *   editContext=0|1           Monaco's input mode: 0 hidden textarea, 1 EditContext API
+ *                             (default: Monaco's own choice for the browser)
  *   pr=0|1                    give the worktree a PR, so review paths are live
  */
 
@@ -40,8 +41,6 @@ declare global {
       /** Live Monaco code editors (a diff editor holds two) and text models. */
       counts: () => { editors: number; models: number };
       lastInvokes: RecordedInvoke[];
-      /** Monaco's `editContext` option, when the URL sets it. */
-      editContext?: boolean;
     };
   }
 }
@@ -99,11 +98,19 @@ window.__alfredoHarness = {
     editors: monaco?.editor.getEditors().length ?? 0,
     models: monaco?.editor.getModels().length ?? 0,
   }),
-  editContext: flag("editContext"),
 };
 
 const renderer = choice("renderer", ["monaco", "legacy"]);
 setMonacoDiffOverride(renderer === "monaco" ? "on" : renderer === "legacy" ? "off" : null);
+
+// MonacoDiffBody reads this key when it mounts an editor.
+const EDIT_CONTEXT_KEY = "alfredo:monaco-edit-context";
+const editContext = choice("editContext", ["0", "1"]);
+if (editContext) {
+  window.localStorage.setItem(EDIT_CONTEXT_KEY, editContext);
+} else {
+  window.localStorage.removeItem(EDIT_CONTEXT_KEY);
+}
 
 const theme = params.get("theme");
 if (theme && theme !== "warm-dark") {
