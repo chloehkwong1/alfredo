@@ -1,0 +1,24 @@
+src/services/monaco/decorations.ts
+  s_1a8626c48e4dac::t_c96340fb30eccb 64-94
+  s_1a8626c48e4dac::t_a550a09e7c94bb 41-42
+src/services/monaco/decorations.test.ts
+  s_1a8626c48e4dac::t_cf1a895da81aac 94,104-133
+src/hooks/useDiffContent.ts
+  s_1a8626c48e4dac::t_edf9e2253be31e 9-10,12-15,18,28-29,31,33-36,38-39,44-50,59-63,66-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fdb7d3898dd79ba27a1b1786b32db459c6835abf",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
