@@ -1,0 +1,211 @@
+import type { editor } from "monaco-editor";
+import type { DiffViewMode } from "../../types";
+import { changedLinesEdit } from "./decorations";
+import type { loadMonaco } from "./loader";
+
+export type MonacoDiffMode = Extract<DiffViewMode, "inline" | "side-by-side">;
+
+type Monaco = Awaited<ReturnType<typeof loadMonaco>>;
+
+/**
+ * The editors drawing one file. A changed or renamed file is a diff editor,
+ * with both sides. An added or deleted file has one side, so it is one plain
+ * editor: `modified` for an added file, `original` for a deleted one.
+ * Everything placed on a file's lines goes through `original` / `modified`,
+ * whichever kind of file it is.
+ */
+export interface DiffSurface {
+  original: editor.ICodeEditor | null;
+  modified: editor.ICodeEditor | null;
+  diffEditor: editor.IStandaloneDiffEditor | null;
+  /** Disposes the editors and their models. */
+  dispose(): void;
+}
+
+/**
+ * Which input mode Monaco uses, for checking both: `localStorage
+ * "alfredo:monaco-edit-context"` set to "0" forces the hidden textarea, "1"
+ * the EditContext API. Unset leaves Monaco's default.
+ */
+function editContextOverride(): boolean | undefined {
+  const value = window.localStorage.getItem("alfredo:monaco-edit-context");
+  return value === "1" ? true : value === "0" ? false : undefined;
+}
+
+/** What every editor in the diff view is set up with, one-sided or two. */
+function editorOptions(): editor.IEditorConstructionOptions {
+  return {
+    readOnly: true,
+    // Marks Monaco's hidden input textarea `readonly`, so typing never
+    // reaches the editor. Its EditContext input has no such switch.
+    domReadOnly: true,
+    contextmenu: false,
+    editContext: editContextOverride(),
+    lineNumbers: "on",
+    glyphMargin: false,
+    folding: true,
+    lineDecorationsWidth: 12,
+    renderLineHighlight: "none",
+    bracketPairColorization: { enabled: true },
+    guides: { bracketPairs: false, indentation: true },
+    wordWrap: "on",
+    // Same density as the legacy renderer's `font-mono text-xs leading-5`.
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim(),
+    fontSize: 12,
+    lineHeight: 20,
+    minimap: { enabled: false },
+    scrollBeyondLastLine: false,
+    automaticLayout: true,
+    // Disable Monaco's internal vertical scroll so the host page handles it.
+    // Host height is sized to content, so there is nothing to scroll inside
+    // the editor — but Monaco still captures wheel events by default.
+    scrollbar: {
+      vertical: "hidden",
+      alwaysConsumeMouseWheel: false,
+      handleMouseWheel: false,
+    },
+    showFoldingControls: "always",
+  };
+}
+
+/**
+ * Wrapping breaks hideUnchangedRegions in side-by-side (wrapped lines
+ * mis-align across panes, so Monaco can't safely collapse runs of unchanged
+ * code). Wrap only when rendering inline.
+ */
+export function layoutOptions(viewMode: MonacoDiffMode): editor.IDiffEditorOptions {
+  return {
+    renderSideBySide: viewMode === "side-by-side",
+    diffWordWrap: viewMode === "side-by-side" ? "off" : "inherit",
+  };
+}
+
+export function mountDiffEditor(
+  monaco: Monaco,
+  host: HTMLElement,
+  original: string,
+  modified: string,
+  language: string,
+  viewMode: MonacoDiffMode,
+): DiffSurface {
+  const originalModel = monaco.editor.createModel(original, language);
+  const modifiedModel = monaco.editor.createModel(modified, language);
+  const diffEditor = monaco.editor.createDiffEditor(host, {
+    ...editorOptions(),
+    ...layoutOptions(viewMode),
+    originalEditable: false,
+    renderIndicators: false,
+    renderMarginRevertIcon: false,
+    diffAlgorithm: "advanced",
+    // Without these, Monaco silently bails on large diffs (default
+    // maxComputationTime is 5s, maxFileSize is 50MB) and falls back to
+    // "no diff" — which leaves hideUnchangedRegions with nothing to
+    // collapse, so a 16k-line file with 18 changes renders in full.
+    // 0 disables each limit. Trade-off: a pathological diff can block
+    // the renderer thread; acceptable for now.
+    maxComputationTime: 0,
+    maxFileSize: 0,
+    hideUnchangedRegions: {
+      enabled: true,
+      minimumLineCount: 3,
+      contextLineCount: 3,
+      revealLineCount: 20,
+    },
+  });
+  diffEditor.setModel({ original: originalModel, modified: modifiedModel });
+  return {
+    original: diffEditor.getOriginalEditor(),
+    modified: diffEditor.getModifiedEditor(),
+    diffEditor,
+    dispose() {
+      // The editor first: Monaco reports a model disposed under a live diff
+      // editor as a bug.
+      diffEditor.dispose();
+      originalModel.dispose();
+      modifiedModel.dispose();
+    },
+  };
+}
+
+// Monaco's own classes for an added and a removed line in a diff editor
+// (`diffEditor/registrations.contribution.js`). They paint the line and its
+// gutter with the theme's `diffEditor.insertedLineBackground` /
+// `removedLineBackground`, so a one-sided file looks like the changed lines of
+// any other file and follows the app theme with them.
+const ADDED_LINE: editor.IModelDecorationOptions = {
+  isWholeLine: true,
+  className: "line-insert",
+  marginClassName: "gutter-insert",
+};
+const DELETED_LINE: editor.IModelDecorationOptions = {
+  isWholeLine: true,
+  className: "line-delete",
+  marginClassName: "gutter-delete",
+};
+
+/**
+ * An added or deleted file: the one side it has, every line tinted as added
+ * or removed. A diff editor would set it against an empty other side, which
+ * draws as a stray changed line 1 for an added file and, inline, as one
+ * block of a deleted file's whole text that Monaco cannot draw in part.
+ */
+export function mountOneSidedEditor(
+  monaco: Monaco,
+  host: HTMLElement,
+  side: "original" | "modified",
+  text: string,
+  language: string,
+): DiffSurface {
+  const model = monaco.editor.createModel(text, language);
+  const oneSided = monaco.editor.create(host, {
+    ...editorOptions(),
+    model,
+    // What a diff editor sets on each of its sides whatever it is given
+    // (`diffEditorEditors.js`, `_adjustOptionsForSubEditor`). Without them a
+    // one-sided file would grow fold arrows, CodeLens and sticky scroll that
+    // no other file in the view has.
+    folding: false,
+    codeLens: false,
+    stickyScroll: { enabled: false },
+    fixedOverflowWidgets: true,
+  });
+
+  const tint = oneSided.createDecorationsCollection();
+  const tintEveryLine = () => {
+    // The file's lines, not the empty one Monaco numbers after a final line
+    // break (the only line of an empty file).
+    const lineCount = model.getLineCount();
+    const lastLine = model.getLineLength(lineCount) === 0 ? lineCount - 1 : lineCount;
+    tint.set(lastLine === 0 ? [] : [{
+      range: { startLineNumber: 1, startColumn: 1, endLineNumber: lastLine, endColumn: 1 },
+      options: side === "modified" ? ADDED_LINE : DELETED_LINE,
+    }]);
+  };
+  tintEveryLine();
+  const tintOnChange = model.onDidChangeContent(tintEveryLine);
+
+  return {
+    original: side === "original" ? oneSided : null,
+    modified: side === "modified" ? oneSided : null,
+    diffEditor: null,
+    dispose() {
+      tintOnChange.dispose();
+      oneSided.dispose();
+      model.dispose();
+    },
+  };
+}
+
+/**
+ * Make an editor show `text`, changing only the lines that differ. Not
+ * `setValue`: that drops everything Monaco tracks by position in the model,
+ * including which unchanged regions the reader opened, so the next diff
+ * would unfold every one of them. A one-sided file has no editor, and no
+ * text, for its other side.
+ */
+export function showText(side: editor.ICodeEditor | null, text: string | null): void {
+  const model = side?.getModel();
+  if (!model || text == null) return;
+  const edit = changedLinesEdit(model.getLinesContent(), text);
+  if (edit) model.applyEdits([edit]);
+}
