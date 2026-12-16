@@ -1,0 +1,31 @@
+src/components/changes/DiffFileCard.tsx
+  s_1a8626c48e4dac::t_181361a89dcaff 388
+src/services/monaco/hunkLines.ts
+  s_1a8626c48e4dac::t_d629d7acbb0e46 1-67
+src/components/changes/MonacoDiffBody.tsx
+  s_1a8626c48e4dac::t_181361a89dcaff 1,3,15,18,37-38,87,200-201
+  s_1a8626c48e4dac::t_690b921c18c816 202
+src/services/monaco/hunkLines.test.ts
+  s_1a8626c48e4dac::t_9012fcfffd7289 1-125
+src/components/changes/monaco/useCommentGutter.ts
+  s_1a8626c48e4dac::t_e0e122cae7a0ed 1-101,108-109,111-155
+  s_1a8626c48e4dac::t_d9aa6c35820530 102-107,110
+src/styles/globals.css
+  s_1a8626c48e4dac::t_78449a4610bc8f 405-418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8d63bee2c89911a4e79c5e9704c0df1bb4351f22",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
