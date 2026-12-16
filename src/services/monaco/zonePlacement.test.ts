@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DiffFile, DiffHunk, DiffLine } from "../../types";
 import { buildHunkLineIndex } from "./hunkLines";
-import { placeLineItems, zoneOrdinal } from "./zonePlacement";
+import { groupAtRow, placeLineItems, rowLineNumber, zoneOrdinal } from "./zonePlacement";
 import type { PlacedGroup } from "./zonePlacement";
 
 const ctx = (oldLine: number, newLine: number): DiffLine => ({
@@ -270,5 +270,57 @@ describe("zoneOrdinal", () => {
       expect((ordinal - 1) | 0).toBe(ordinal - 1);
       expect(Math.abs(ordinal % 2)).toBe(0);
     }
+  });
+});
+
+describe("rowLineNumber", () => {
+  const rowOf = (viewMode: "inline" | "side-by-side", key: string) =>
+    rowLineNumber(placeInDiff(viewMode, key)[0], replacement);
+
+  it("is a new-side line's own number", () => {
+    expect(rowOf("inline", "new:11")).toBe(11);
+  });
+
+  it("is an unchanged old line's new-side number, in both views", () => {
+    expect(rowOf("inline", "old:13")).toBe(12);
+    expect(rowOf("side-by-side", "old:13")).toBe(12);
+  });
+
+  it("is a deleted line's old number, in both views", () => {
+    expect(rowOf("inline", "old:12")).toBe(12);
+    expect(rowOf("side-by-side", "old:12")).toBe(12);
+  });
+
+  it("is the old number of a line in a deleted file", () => {
+    const deletedFile = buildHunkLineIndex(fileWith([hunk(1, 0, [del(1), del(2), del(3)])], "deleted"));
+    const [group] = placeLineItems(commentsOn("old:2"), deletedFile, "original-only", "inline", { original: 3, modified: 0 });
+    expect(rowLineNumber(group, deletedFile)).toBe(2);
+  });
+});
+
+describe("groupAtRow", () => {
+  it("finds the group of the line with that row number", () => {
+    const groups = placeInDiff("inline", "new:10", "new:11");
+    expect(groupAtRow(groups, replacement, 11)?.key).toBe("new:11");
+  });
+
+  it("finds an unchanged old line by its new-side number", () => {
+    const groups = placeInDiff("side-by-side", "old:13");
+    expect(groupAtRow(groups, replacement, 12)?.key).toBe("old:13");
+    expect(groupAtRow(groups, replacement, 13)).toBeNull();
+  });
+
+  it("takes the new side's where a deleted and an added line share the number", () => {
+    expect(groupAtRow(placeInDiff("inline", "old:11", "new:11"), replacement, 11)?.key).toBe("new:11");
+    expect(groupAtRow(placeInDiff("side-by-side", "old:11", "new:11"), replacement, 11)?.key).toBe("new:11");
+  });
+
+  it("takes the old side's when only it has that number", () => {
+    expect(groupAtRow(placeInDiff("inline", "old:11", "new:10"), replacement, 11)?.key).toBe("old:11");
+  });
+
+  it("finds nothing for a row with no group", () => {
+    expect(groupAtRow(placeInDiff("inline", "new:11"), replacement, 12)).toBeNull();
+    expect(groupAtRow([], replacement, 11)).toBeNull();
   });
 });

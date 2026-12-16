@@ -1,12 +1,23 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { CommitInfo, DiffFile, DiffHunk, DiffLine, FileLine, GlobalAppConfig } from "../types";
-import { HARNESS_GIT_USER, newSideLines } from "./fixtures";
+import type {
+  AppConfig,
+  CommitInfo,
+  DiffFile,
+  DiffHunk,
+  DiffLine,
+  FileLine,
+  GlobalAppConfig,
+  PrComment,
+  Session,
+} from "../types";
+import { HARNESS_GIT_USER, HARNESS_PR_AUTHOR, newSideLines } from "./fixtures";
 import type { FixtureCommit, FixtureFile, Scenario } from "./fixtures";
 
 /**
  * Stands in for the Rust backend on the diff harness page: answers the diff
  * tab's `invoke` calls from a fixture scenario, in the shapes
- * `src-tauri/src/commands/diff.rs` sends.
+ * `src-tauri/src/commands/diff.rs` sends, and the calls a PR thread makes:
+ * a reply, a resolve, and the agent session "Send to Claude" writes to.
  */
 
 export interface RecordedInvoke {
@@ -23,6 +34,11 @@ export interface MockBackend {
 
 const CONTEXT_LINES = 3;
 const RECORDED_INVOKES_LIMIT = 500;
+
+// The app does not fetch a PR's comments again after a reply or a resolve:
+// the backend starts a GitHub sync, and the comments arrive a moment later
+// with its next `github:pr-update`. This is that moment.
+const PR_SYNC_DELAY_MS = 250;
 
 const APP_CONFIG: GlobalAppConfig = {
   repos: [],
@@ -171,11 +187,65 @@ function lineEndingOf(file: FixtureFile): string {
   return sample.endsWith("\r\n") ? "\r\n" : "\n";
 }
 
-export function installMockBackend(scenario: Scenario): MockBackend {
+/**
+ * `onPrCommentsSynced` is given the PR's comments a moment after a reply or a
+ * resolve changed them, as the app's GitHub sync would deliver them.
+ */
+export function installMockBackend(
+  scenario: Scenario,
+  onPrCommentsSynced: (comments: PrComment[]) => void,
+): MockBackend {
   const allCommits: FixtureCommit[] = [...scenario.commits, ...scenario.upstreamCommits];
   const lastInvokes: RecordedInvoke[] = [];
   const blobs: Blobs = new Map();
   let mutations = 0;
+  let prComments = scenario.prComments;
+  const ptySessions: Session[] = [];
+
+  const syncPrComments = (next: PrComment[]) => {
+    prComments = next;
+    window.setTimeout(() => onPrCommentsSynced(prComments), PR_SYNC_DELAY_MS);
+  };
+
+  /** A reply goes to a thread's first comment, as on GitHub; any other id is refused. */
+  const replyToPrComment = (args: Record<string, unknown>) => {
+    const root = prComments.find((comment) => comment.id === args.commentId && comment.inReplyToId === null);
+    if (!root) throw new Error(`failed to reply to comment: no top-level comment ${String(args.commentId)}`);
+    const at = new Date().toISOString();
+    const id = Math.max(...prComments.map((comment) => comment.id)) + 1;
+    syncPrComments([...prComments, {
+      ...root,
+      id,
+      author: HARNESS_PR_AUTHOR,
+      body: args.body as string,
+      inReplyToId: root.id,
+      createdAt: at,
+      updatedAt: at,
+      htmlUrl: root.htmlUrl.replace(/\d+$/, String(id)),
+    }]);
+  };
+
+  const setPrThreadResolved = (args: Record<string, unknown>) => {
+    if (!prComments.some((comment) => comment.threadId === args.threadId)) {
+      throw new Error(`resolve thread failed: no thread ${String(args.threadId)}`);
+    }
+    syncPrComments(prComments.map((comment) =>
+      comment.threadId === args.threadId ? { ...comment, resolved: args.resolved as boolean } : comment));
+  };
+
+  /** The session "Send to Claude" starts when the worktree has no agent tab. */
+  const spawnPty = (args: Record<string, unknown>): string => {
+    const session: Session = {
+      id: `harness-pty-${ptySessions.length + 1}`,
+      worktreeId: args.worktreeId as string,
+      worktreePath: args.worktreePath as string,
+      command: args.mode as string,
+      status: "running",
+      sessionType: args.sessionType as Session["sessionType"],
+    };
+    ptySessions.push(session);
+    return session.id;
+  };
 
   const filesAt = (commitHash: unknown): FixtureFile[] =>
     typeof commitHash === "string"
@@ -222,6 +292,26 @@ export function installMockBackend(scenario: Scenario): MockBackend {
         return APP_CONFIG;
       case "gifs_available":
         return false;
+      case "reply_to_pr_comment":
+        return replyToPrComment(args);
+      case "set_pr_thread_resolved":
+        return setPrThreadResolved(args);
+      case "get_config":
+        return {
+          repoPath: args.repoPath as string,
+          githubToken: null,
+          linearApiKey: null,
+          branchMode: false,
+        } satisfies AppConfig;
+      case "list_claude_sessions":
+        // No conversation has been held in the fixture worktree.
+        return [];
+      case "spawn_pty":
+        return spawnPty(args);
+      case "write_pty":
+        return null;
+      case "list_sessions":
+        return ptySessions;
       default:
         console.warn("[harness] unhandled invoke", cmd);
         return null;

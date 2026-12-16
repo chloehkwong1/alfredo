@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { editor } from "monaco-editor";
-import type { Annotation, DiffFile, DiffSide } from "../../types";
+import type { Annotation, DiffFile, DiffSide, PrComment } from "../../types";
 import type { DiffContent } from "../../hooks/useDiffContent";
 import { loadMonaco } from "../../services/monaco/loader";
 import { isRenderable, surfaceKindFor } from "../../services/monaco/decorations";
@@ -15,10 +15,12 @@ import type { DiffSurface, MonacoDiffMode } from "../../services/monaco/diffSurf
 import { buildHunkLineIndex } from "../../services/monaco/hunkLines";
 import { pathToLanguageId } from "../../services/monaco/languages";
 import type { DiffLayout } from "../../services/monaco/renderer";
-import { placeLineItems } from "../../services/monaco/zonePlacement";
+import { groupAtRow, placeLineItems } from "../../services/monaco/zonePlacement";
 import { annotationZone, AnnotationZones } from "./monaco/AnnotationZones";
+import { threadZone, ThreadZones } from "./monaco/ThreadZones";
 import { useCommentGutter } from "./monaco/useCommentGutter";
 import { useLineZones } from "./monaco/useLineZones";
+import { useZoneReveal } from "./monaco/useZoneReveal";
 
 /** Moves the view to the next or the previous change in the file. */
 export type ChangeNavigator = (dir: "next" | "previous") => void;
@@ -43,6 +45,21 @@ export interface MonacoDiffBodyProps {
   onAddAnnotation: (filePath: string, lineNumber: number, side: DiffSide) => void;
   onDeleteAnnotation: (annotationId: string) => void;
   onEditAnnotation: (annotationId: string, newText: string) => void;
+  /** The file's PR review comments, keyed `${side}:${lineNumber}`. Empty
+   *  while PR comments are hidden. */
+  prCommentsByLine: Map<string, PrComment[]>;
+  /** The lines whose threads are open, each by its row number: its new-side
+   *  number where it has one, else its old one. */
+  expandedCommentLines: Set<number>;
+  toggleCommentLine: (lineNumber: number) => void;
+  /** The row number of the thread the reader jumped to: it is brought into
+   *  view once it is open. */
+  highlightCommentLine?: number | null;
+  onSendToClaude?: (comment: PrComment) => void;
+  /** The repo root, not the worktree's checkout: with `prNumber`, what a
+   *  reply to a thread or a resolve needs. */
+  repoRoot: string;
+  prNumber?: number;
 }
 
 // What ends a line in a Monaco model.
@@ -98,6 +115,13 @@ export function MonacoDiffBody({
   onAddAnnotation,
   onDeleteAnnotation,
   onEditAnnotation,
+  prCommentsByLine,
+  expandedCommentLines,
+  toggleCommentLine,
+  highlightCommentLine = null,
+  onSendToClaude,
+  repoRoot,
+  prNumber,
 }: MonacoDiffBodyProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The mounted editors: `null` until Monaco has loaded, and again once they
@@ -213,8 +237,9 @@ export function MonacoDiffBody({
   const hunkLines = useMemo(() => buildHunkLineIndex(file), [file]);
   useCommentGutter(surface, { filePath: file.path, hunkLines, viewMode, onAddAnnotation });
 
-  // Saved comments, each line's in a zone under the line. A comment on a line
-  // its side no longer has is not drawn.
+  // Saved comments and PR threads, each line's in zones under the line: its
+  // threads first, then its comments. What is on a line its side no longer
+  // has is not drawn.
   const lineCounts = useMemo(() => ({
     original: original?.split(LINE_BREAK).length ?? 0,
     modified: modified?.split(LINE_BREAK).length ?? 0,
@@ -223,8 +248,23 @@ export function MonacoDiffBody({
     () => placeLineItems(annotationsByLine, hunkLines, surfaceKind, viewMode, lineCounts),
     [annotationsByLine, hunkLines, surfaceKind, viewMode, lineCounts],
   );
-  const lineZones = useMemo(() => annotationGroups.map(annotationZone), [annotationGroups]);
+  const threadGroups = useMemo(
+    () => placeLineItems(prCommentsByLine, hunkLines, surfaceKind, viewMode, lineCounts),
+    [prCommentsByLine, hunkLines, surfaceKind, viewMode, lineCounts],
+  );
+  const lineZones = useMemo(
+    () => [...threadGroups.map(threadZone), ...annotationGroups.map(annotationZone)],
+    [threadGroups, annotationGroups],
+  );
   const zoneNodes = useLineZones(surface, lineZones);
+
+  // A jump to a PR thread. The card opens the thread; once it is open, its
+  // zone is brought into view.
+  const jumpGroup = highlightCommentLine !== null && expandedCommentLines.has(highlightCommentLine)
+    ? groupAtRow(threadGroups, hunkLines, highlightCommentLine)
+    : null;
+  const jumpZone = jumpGroup && threadZone(jumpGroup);
+  useZoneReveal(surface, layout, highlightCommentLine, jumpZone, jumpZone ? zoneNodes.get(jumpZone.key) : undefined);
 
   if (content.status === "loading") {
     return <div className="px-4 py-3 text-sm text-text-secondary">Loading file…</div>;
@@ -240,6 +280,16 @@ export function MonacoDiffBody({
   return (
     <>
       <div ref={hostRef} className={layout === "fill" ? "w-full h-full overflow-hidden" : "w-full"} />
+      <ThreadZones
+        groups={threadGroups}
+        zoneNodes={zoneNodes}
+        hunkLines={hunkLines}
+        expandedCommentLines={expandedCommentLines}
+        toggleCommentLine={toggleCommentLine}
+        onSendToClaude={onSendToClaude}
+        repoRoot={repoRoot}
+        prNumber={prNumber}
+      />
       <AnnotationZones
         groups={annotationGroups}
         zoneNodes={zoneNodes}

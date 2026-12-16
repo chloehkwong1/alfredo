@@ -11,6 +11,8 @@ export type ScenarioName = (typeof SCENARIO_NAMES)[number];
 
 export const HARNESS_WORKTREE_ID = "harness-worktree";
 export const HARNESS_GIT_USER = "Sam Fixture";
+/** The GitHub login of the fixture PR's author, who also writes the replies. */
+export const HARNESS_PR_AUTHOR = "sam-fixture";
 
 /** `remove` old lines starting at old line `at` (1-based) give way to `insert`. */
 export interface FixtureEdit {
@@ -412,7 +414,7 @@ function singleScenario(): Scenario {
         { id: "PRRT_harness_resolved", resolved: true, rootId: 9001 },
         changedLine,
         "new",
-        "sam-fixture",
+        HARNESS_PR_AUTHOR,
         "Yes: the terminal setting takes effect at once, without a restart.",
       ),
       prComment(

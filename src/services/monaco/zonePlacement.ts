@@ -127,3 +127,28 @@ export function zoneOrdinal(group: PlacedGroup<unknown>): number {
   if (group.beforeDeletedBlock) return FIRST_ORDINAL + 4 + 2 * group.oldLineLabel!;
   return group.key.startsWith("old:") ? FIRST_ORDINAL + 2 : FIRST_ORDINAL;
 }
+
+/**
+ * The one number a group's line goes by where old and new lines are counted
+ * together, as the rows of a unified diff are: the line's new-side number
+ * where it has one (an unchanged line has both), else its old one. It does
+ * not change between inline and split view.
+ */
+export function rowLineNumber(group: PlacedGroup<unknown>, index: HunkLineIndex): number {
+  const [side, lineText] = group.key.split(":");
+  const line = Number(lineText);
+  return side === "new" ? line : index.contextNewLineForOld.get(line) ?? line;
+}
+
+/**
+ * The group on the row with that number. A deleted line and an added one can
+ * have the same number: the new side's group is the one then.
+ */
+export function groupAtRow<T>(
+  groups: readonly PlacedGroup<T>[],
+  index: HunkLineIndex,
+  rowLine: number,
+): PlacedGroup<T> | null {
+  const onRow = groups.filter((group) => rowLineNumber(group, index) === rowLine);
+  return onRow.find((group) => group.key.startsWith("new:")) ?? onRow[0] ?? null;
+}

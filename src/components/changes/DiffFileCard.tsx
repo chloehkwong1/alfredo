@@ -389,6 +389,13 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
                 onAddAnnotation={onAddAnnotation}
                 onDeleteAnnotation={onDeleteAnnotation}
                 onEditAnnotation={onEditAnnotation}
+                prCommentsByLine={prCommentsByLine}
+                expandedCommentLines={expandedCommentLines}
+                toggleCommentLine={toggleCommentLine}
+                highlightCommentLine={highlightCommentLine}
+                onSendToClaude={onSendToClaude}
+                repoRoot={repoRoot}
+                prNumber={prNumber}
               />
             ) : (
               <LegacyDiffBody

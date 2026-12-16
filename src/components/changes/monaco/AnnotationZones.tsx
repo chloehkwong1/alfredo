@@ -3,6 +3,7 @@ import type { Annotation } from "../../../types";
 import { zoneOrdinal } from "../../../services/monaco/zonePlacement";
 import type { PlacedGroup } from "../../../services/monaco/zonePlacement";
 import { AnnotationBubble } from "../AnnotationBubble";
+import { OldLineLabel } from "./OldLineLabel";
 import type { LineZone } from "./useLineZones";
 
 // A line can have zones of more than one kind; the prefix keeps their keys apart.
@@ -39,11 +40,7 @@ export function AnnotationZones({ groups, zoneNodes, onDeleteAnnotation, onEditA
     if (!node) return null;
     return createPortal(
       <>
-        {group.oldLineLabel !== null && (
-          <div className="alfredo-monaco-zone-old-line px-3 pt-1 text-[10px] text-text-tertiary select-none">
-            old line {group.oldLineLabel} ↓
-          </div>
-        )}
+        {group.oldLineLabel !== null && <OldLineLabel line={group.oldLineLabel} />}
         {group.items.map((annotation) => (
           <AnnotationBubble
             key={annotation.id}

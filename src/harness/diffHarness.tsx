@@ -7,7 +7,7 @@ import { useLayoutStore } from "../stores/layoutStore";
 import { usePrStore } from "../stores/prStore";
 import { useWorkspaceStore } from "../stores/workspaceStore";
 import type { DiffTarget, Worktree } from "../types";
-import { buildScenario, HARNESS_WORKTREE_ID, SCENARIO_NAMES } from "./fixtures";
+import { buildScenario, HARNESS_PR_AUTHOR, HARNESS_WORKTREE_ID, SCENARIO_NAMES } from "./fixtures";
 import type { ScenarioName } from "./fixtures";
 import { installMockBackend } from "./mockBackend";
 import type { RecordedInvoke } from "./mockBackend";
@@ -29,7 +29,9 @@ import "../styles/globals.css";
  *   theme=<data-theme id>     (default: warm-dark)
  *   editContext=0|1           Monaco's input mode: 0 hidden textarea, 1 EditContext API
  *                             (default: Monaco's own choice for the browser)
- *   pr=0|1                    give the worktree a PR, so review paths are live
+ *   pr=0|1                    give the worktree a PR, so review paths are live: a
+ *                             thread then takes a reply and a resolve, and the
+ *                             mock backend answers both and sends the comments back
  */
 
 type MonacoNamespace = typeof import("monaco-editor");
@@ -74,7 +76,11 @@ function flag(name: string): boolean | undefined {
 const scenarioName = choice("scenario", SCENARIO_NAMES) ?? "single";
 const scenario = buildScenario(scenarioName);
 const target = choice("target", TARGETS) ?? DEFAULT_TARGET[scenarioName];
-const backend = installMockBackend(scenario);
+const backend = installMockBackend(scenario, (comments) => {
+  // What the app's GitHub sync does with the comments of a `github:pr-update`.
+  const { prDetail, setPrDetail } = usePrStore.getState();
+  setPrDetail(HARNESS_WORKTREE_ID, { ...prDetail[HARNESS_WORKTREE_ID], comments });
+});
 
 // The app's own loader brings Monaco in on demand, and the legacy renderer is
 // checked for never doing so, so the harness must not import it up front. The
@@ -138,7 +144,7 @@ const worktree: Worktree = {
         branch: "harness/diff-fixtures",
         baseBranch: "main",
         headSha: headCommit.hash,
-        author: "sam-fixture",
+        author: HARNESS_PR_AUTHOR,
       }
     : null,
   agentStatus: "notRunning",

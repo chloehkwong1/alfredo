@@ -41,8 +41,9 @@ interface Zone {
  *
  * The registry makes each zone's element and Monaco places it; what goes in
  * it is the caller's, put into the element `nodes()` gives for the zone's key
- * (a React portal). A `sync` with nothing new touches nothing, so a zone's
- * content keeps its state and its focus for as long as the zone is asked for.
+ * (a React portal). The element says which zone it is: its `data-zone-key`
+ * is the key. A `sync` with nothing new touches nothing, so a zone's content
+ * keeps its state and its focus for as long as the zone is asked for.
  *
  * Clicks, text selection and typing inside a zone are the content's own:
  * Monaco leaves the mouse alone there (`suppressMouseDown: false`), and the
@@ -139,6 +140,7 @@ export class ViewZoneRegistry {
     frame.addEventListener("contextmenu", keepFromEditor);
     const content = document.createElement("div");
     content.className = ZONE_CLASS;
+    content.dataset.zoneKey = request.key;
     content.style.maxWidth = `${this.visibleWidth()}px`;
     frame.appendChild(content);
 
