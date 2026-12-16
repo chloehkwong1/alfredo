@@ -420,3 +420,24 @@ html[data-theme="everforest-light"] .dot-glow-error { box-shadow: 0 0 6px 1px co
 .monaco-editor .margin-view-overlays .line-numbers.alfredo-monaco-comment-line-number {
   cursor: pointer;
 }
+
+/* Monaco diff view: a zone between two lines, which holds the comments on a
+   line (viewZones.ts). Monaco positions the frame and sets its height; the
+   zone inside it is as tall as what it holds.
+
+   Monaco draws its zones under the layer that holds the code, and that layer
+   spans the whole editor, so it would take every click meant for a zone. The
+   frame is lifted above it, as Monaco lifts the deleted lines of an inline
+   diff (`.line-delete-selectable`). In Chromium Monaco also turns text
+   selection off for everything among the lines. */
+.monaco-editor .view-zones .alfredo-monaco-zone-frame {
+  z-index: 1;
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* `flow-root` keeps the margins of what the zone holds inside it, so that its
+   measured height is all of the space the content needs. */
+.monaco-editor .alfredo-monaco-zone {
+  display: flow-root;
+  font-family: var(--font-sans);
+}

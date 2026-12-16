@@ -1,3 +1,4 @@
+import type { editor } from "monaco-editor";
 import type { DiffFile } from "../../types";
 
 /**
@@ -190,4 +191,37 @@ export function changedLinesEdit(shownLines: readonly string[], text: string): L
     },
     text: inserted.map((line) => `\n${line}`).join(""),
   };
+}
+
+/**
+ * The new-side number of an old-side line that Monaco's diff of the two
+ * sides left unchanged, or `null` for a line inside one of its changes.
+ *
+ * `lineChanges` is what `getLineChanges()` gives, top of the file first. A
+ * change with no lines on a side has 0 as that side's end, and as its start
+ * the line above where the lines would be.
+ */
+export function modifiedLineForOriginal(
+  lineChanges: readonly Pick<
+    editor.ILineChange,
+    "originalStartLineNumber" | "originalEndLineNumber" | "modifiedStartLineNumber" | "modifiedEndLineNumber"
+  >[],
+  originalLine: number,
+): number | null {
+  // How much further down the new side a line below the changes so far is.
+  let shift = 0;
+  for (const change of lineChanges) {
+    const hasOriginalLines = change.originalEndLineNumber !== 0;
+    // The last line of each side that is not below the change.
+    const originalEnd = hasOriginalLines ? change.originalEndLineNumber : change.originalStartLineNumber;
+    const modifiedEnd = change.modifiedEndLineNumber !== 0 ? change.modifiedEndLineNumber : change.modifiedStartLineNumber;
+    if (originalLine > originalEnd) {
+      shift = modifiedEnd - originalEnd;
+    } else if (hasOriginalLines && originalLine >= change.originalStartLineNumber) {
+      return null;
+    } else {
+      break;
+    }
+  }
+  return originalLine + shift;
 }

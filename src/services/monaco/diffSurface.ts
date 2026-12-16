@@ -1,6 +1,6 @@
 import type { editor } from "monaco-editor";
 import type { DiffViewMode } from "../../types";
-import { changedLinesEdit } from "./decorations";
+import { changedLinesEdit, modifiedLineForOriginal } from "./decorations";
 import type { loadMonaco } from "./loader";
 import type { DiffLayout } from "./renderer";
 
@@ -19,9 +19,30 @@ export interface DiffSurface {
   original: editor.ICodeEditor | null;
   modified: editor.ICodeEditor | null;
   diffEditor: editor.IStandaloneDiffEditor | null;
+  /**
+   * Shows a line that is folded away with the unchanged lines around it:
+   * the fold opens from its nearer end, as far as the line. A line that
+   * already shows is left as it is, and so are the cursor and the scroll
+   * position. Only a diff editor folds anything.
+   */
+  revealLine(side: "original" | "modified", lineNumber: number): void;
   /** Disposes the editors and their models. */
   dispose(): void;
 }
+
+/**
+ * `DiffEditorViewModel.ensureModifiedLineIsVisible` (monaco-editor 0.57,
+ * `diffEditorViewModel.js`): what Monaco itself runs to keep the cursor's
+ * line out of a fold. `monaco.d.ts` leaves it out, and the only way to it
+ * that is typed is to move the cursor. Optional, so that a Monaco without it
+ * reveals nothing instead of throwing.
+ */
+interface UnfoldsToLine {
+  ensureModifiedLineIsVisible?: (lineNumber: number, preference: number, transaction: undefined) => void;
+}
+
+// `RevealPreference.FromCloserSide`, in the same file.
+const FROM_NEARER_END = 0;
 
 /**
  * Which input mode Monaco uses, for checking both: `localStorage
@@ -136,15 +157,33 @@ export function mountDiffEditor(
     maxComputationTime: 0,
     maxFileSize: 0,
   });
-  diffEditor.setModel({ original: originalModel, modified: modifiedModel });
+  // The view model is what knows the folds. Made here instead of by
+  // `setModel`, the editor does not own it: `dispose` below does.
+  const viewModel: editor.IDiffEditorViewModel & UnfoldsToLine = diffEditor.createViewModel({
+    original: originalModel,
+    modified: modifiedModel,
+  });
+  diffEditor.setModel(viewModel);
   return {
     original: diffEditor.getOriginalEditor(),
     modified: diffEditor.getModifiedEditor(),
     diffEditor,
+    revealLine(side, lineNumber) {
+      // A fold hides the same unchanged lines on both sides, so an old-side
+      // line is shown by showing the new-side line it is. Monaco's method for
+      // the old side (`showOriginalLine`) miscounts in 0.57: for a line near
+      // the middle of a fold it opens too few lines to reach it.
+      const modifiedLine = side === "modified"
+        ? lineNumber
+        : modifiedLineForOriginal(diffEditor.getLineChanges() ?? [], lineNumber);
+      if (modifiedLine === null) return;
+      viewModel.ensureModifiedLineIsVisible?.(modifiedLine, FROM_NEARER_END, undefined);
+    },
     dispose() {
       // The editor first: Monaco reports a model disposed under a live diff
       // editor as a bug.
       diffEditor.dispose();
+      viewModel.dispose();
       originalModel.dispose();
       modifiedModel.dispose();
     },
@@ -213,6 +252,7 @@ export function mountOneSidedEditor(
     original: side === "original" ? oneSided : null,
     modified: side === "modified" ? oneSided : null,
     diffEditor: null,
+    revealLine() {},
     dispose() {
       tintOnChange.dispose();
       oneSided.dispose();

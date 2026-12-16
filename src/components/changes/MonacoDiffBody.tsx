@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { editor } from "monaco-editor";
-import type { DiffFile, DiffSide } from "../../types";
+import type { Annotation, DiffFile, DiffSide } from "../../types";
 import type { DiffContent } from "../../hooks/useDiffContent";
 import { loadMonaco } from "../../services/monaco/loader";
 import { isRenderable, surfaceKindFor } from "../../services/monaco/decorations";
@@ -15,7 +15,10 @@ import type { DiffSurface, MonacoDiffMode } from "../../services/monaco/diffSurf
 import { buildHunkLineIndex } from "../../services/monaco/hunkLines";
 import { pathToLanguageId } from "../../services/monaco/languages";
 import type { DiffLayout } from "../../services/monaco/renderer";
+import { placeLineItems } from "../../services/monaco/zonePlacement";
+import { annotationZone, AnnotationZones } from "./monaco/AnnotationZones";
 import { useCommentGutter } from "./monaco/useCommentGutter";
+import { useLineZones } from "./monaco/useLineZones";
 
 /** Moves the view to the next or the previous change in the file. */
 export type ChangeNavigator = (dir: "next" | "previous") => void;
@@ -34,9 +37,16 @@ export interface MonacoDiffBodyProps {
   /** Holds the way to step through this file's changes while its diff is
    *  drawn, `null` otherwise. An added or deleted file has none to step through. */
   changeNavRef?: React.MutableRefObject<ChangeNavigator | null>;
+  /** The file's saved comments, keyed `${side}:${lineNumber}`. */
+  annotationsByLine: Map<string, Annotation[]>;
   /** Start a comment on a line, or put away the one being written on it. */
   onAddAnnotation: (filePath: string, lineNumber: number, side: DiffSide) => void;
+  onDeleteAnnotation: (annotationId: string) => void;
+  onEditAnnotation: (annotationId: string, newText: string) => void;
 }
+
+// What ends a line in a Monaco model.
+const LINE_BREAK = /\r\n|\r|\n/;
 
 function debugEnabled(): boolean {
   return typeof window !== "undefined"
@@ -84,7 +94,10 @@ export function MonacoDiffBody({
   layout,
   showFullFile,
   changeNavRef,
+  annotationsByLine,
   onAddAnnotation,
+  onDeleteAnnotation,
+  onEditAnnotation,
 }: MonacoDiffBodyProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The mounted editors: `null` until Monaco has loaded, and again once they
@@ -200,6 +213,19 @@ export function MonacoDiffBody({
   const hunkLines = useMemo(() => buildHunkLineIndex(file), [file]);
   useCommentGutter(surface, { filePath: file.path, hunkLines, viewMode, onAddAnnotation });
 
+  // Saved comments, each line's in a zone under the line. A comment on a line
+  // its side no longer has is not drawn.
+  const lineCounts = useMemo(() => ({
+    original: original?.split(LINE_BREAK).length ?? 0,
+    modified: modified?.split(LINE_BREAK).length ?? 0,
+  }), [original, modified]);
+  const annotationGroups = useMemo(
+    () => placeLineItems(annotationsByLine, hunkLines, surfaceKind, viewMode, lineCounts),
+    [annotationsByLine, hunkLines, surfaceKind, viewMode, lineCounts],
+  );
+  const lineZones = useMemo(() => annotationGroups.map(annotationZone), [annotationGroups]);
+  const zoneNodes = useLineZones(surface, lineZones);
+
   if (content.status === "loading") {
     return <div className="px-4 py-3 text-sm text-text-secondary">Loading file…</div>;
   }
@@ -211,5 +237,15 @@ export function MonacoDiffBody({
     );
   }
 
-  return <div ref={hostRef} className={layout === "fill" ? "w-full h-full overflow-hidden" : "w-full"} />;
+  return (
+    <>
+      <div ref={hostRef} className={layout === "fill" ? "w-full h-full overflow-hidden" : "w-full"} />
+      <AnnotationZones
+        groups={annotationGroups}
+        zoneNodes={zoneNodes}
+        onDeleteAnnotation={onDeleteAnnotation}
+        onEditAnnotation={onEditAnnotation}
+      />
+    </>
+  );
 }

@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { changedLinesEdit, isRenderable, resolveDiffContent, sideSource, surfaceKindFor } from "./decorations";
+import {
+  changedLinesEdit,
+  isRenderable,
+  modifiedLineForOriginal,
+  resolveDiffContent,
+  sideSource,
+  surfaceKindFor,
+} from "./decorations";
 import type { LineEdit, SideSource } from "./decorations";
 import type { DiffFile } from "../../types";
 import { pathToLanguageId } from "./languages";
@@ -272,6 +279,55 @@ describe("changedLinesEdit", () => {
 
   it("ignores a byte order mark, which a Monaco model never holds", () => {
     expect(changedLinesEdit(shown, "\uFEFFone\ntwo\nthree\nfour\nfive")).toBeNull();
+  });
+});
+
+describe("modifiedLineForOriginal", () => {
+  // Monaco's line changes: [original start, original end, modified start, modified end].
+  const changes = (...ranges: [number, number, number, number][]) =>
+    ranges.map(([originalStartLineNumber, originalEndLineNumber, modifiedStartLineNumber, modifiedEndLineNumber]) => ({
+      originalStartLineNumber,
+      originalEndLineNumber,
+      modifiedStartLineNumber,
+      modifiedEndLineNumber,
+    }));
+
+  it("keeps a line's number when nothing changed above it", () => {
+    expect(modifiedLineForOriginal([], 7)).toBe(7);
+    expect(modifiedLineForOriginal(changes([10, 11, 10, 10]), 9)).toBe(9);
+  });
+
+  it("moves a line below a change by the lines the change added or removed", () => {
+    // Old lines 10-11 became new line 10.
+    expect(modifiedLineForOriginal(changes([10, 11, 10, 10]), 12)).toBe(11);
+    // Old line 10 became new lines 10-12.
+    expect(modifiedLineForOriginal(changes([10, 10, 10, 12]), 11)).toBe(13);
+  });
+
+  it("has no new-side line for a line inside a change", () => {
+    expect(modifiedLineForOriginal(changes([10, 11, 10, 10]), 10)).toBeNull();
+    expect(modifiedLineForOriginal(changes([10, 11, 10, 10]), 11)).toBeNull();
+  });
+
+  it("reads an insertion, which names the old line above it and has no old end", () => {
+    // Two lines added after old line 5, as new lines 6-7.
+    const insertion = changes([5, 0, 6, 7]);
+    expect(modifiedLineForOriginal(insertion, 5)).toBe(5);
+    expect(modifiedLineForOriginal(insertion, 6)).toBe(8);
+  });
+
+  it("reads a deletion, which names the new line above it and has no new end", () => {
+    // Old lines 5-6 removed; new line 4 is above where they were.
+    const deletion = changes([5, 6, 4, 0]);
+    expect(modifiedLineForOriginal(deletion, 4)).toBe(4);
+    expect(modifiedLineForOriginal(deletion, 5)).toBeNull();
+    expect(modifiedLineForOriginal(deletion, 7)).toBe(5);
+  });
+
+  it("adds up the changes above a line", () => {
+    const both = changes([5, 0, 6, 7], [20, 22, 22, 22]);
+    expect(modifiedLineForOriginal(both, 10)).toBe(12);
+    expect(modifiedLineForOriginal(both, 23)).toBe(23);
   });
 });
 

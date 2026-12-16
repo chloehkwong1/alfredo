@@ -1,0 +1,242 @@
+import { describe, expect, it } from "vitest";
+import type { DiffFile, DiffHunk, DiffLine } from "../../types";
+import { buildHunkLineIndex } from "./hunkLines";
+import { placeLineItems, zoneOrdinal } from "./zonePlacement";
+import type { PlacedGroup } from "./zonePlacement";
+
+const ctx = (oldLine: number, newLine: number): DiffLine => ({
+  lineType: "context",
+  content: " same",
+  oldLineNumber: oldLine,
+  newLineNumber: newLine,
+});
+const del = (oldLine: number): DiffLine => ({
+  lineType: "deletion",
+  content: "-old",
+  oldLineNumber: oldLine,
+  newLineNumber: null,
+});
+const add = (newLine: number): DiffLine => ({
+  lineType: "addition",
+  content: "+new",
+  oldLineNumber: null,
+  newLineNumber: newLine,
+});
+
+function hunk(oldStart: number, newStart: number, lines: DiffLine[]): DiffHunk {
+  return { header: `@@ -${oldStart} +${newStart} @@`, oldStart, newStart, lines };
+}
+
+function fileWith(hunks: DiffHunk[], status: DiffFile["status"] = "modified"): DiffFile {
+  return { path: "src/a.ts", status, additions: 0, deletions: 0, hunks };
+}
+
+// Two old lines replaced by one new line, with a context line on each side.
+const replacement = buildHunkLineIndex(
+  fileWith([hunk(10, 10, [ctx(10, 10), del(11), del(12), add(11), ctx(13, 12)])]),
+);
+const LINE_COUNTS = { original: 20, modified: 19 };
+
+/** Comments by the line they are on, one per key. */
+function commentsOn(...keys: string[]): Map<string, string[]> {
+  return new Map(keys.map((key) => [key, [`comment on ${key}`]]));
+}
+
+function placeInDiff(viewMode: "inline" | "side-by-side", ...keys: string[]): PlacedGroup<string>[] {
+  return placeLineItems(commentsOn(...keys), replacement, "diff", viewMode, LINE_COUNTS);
+}
+
+describe("placeLineItems in a two-sided diff", () => {
+  it("puts a new-side line's comments under that line of the new side", () => {
+    const expected: PlacedGroup<string>[] = [{
+      key: "new:11",
+      editor: "modified",
+      afterLineNumber: 11,
+      oldLineLabel: null,
+      underDeletedBlock: false,
+      items: ["comment on new:11"],
+    }];
+    expect(placeInDiff("inline", "new:11")).toEqual(expected);
+    expect(placeInDiff("side-by-side", "new:11")).toEqual(expected);
+  });
+
+  it("drops a new-side line the file no longer has", () => {
+    expect(placeInDiff("inline", "new:9999")).toEqual([]);
+    expect(placeInDiff("side-by-side", "new:20")).toEqual([]);
+    expect(placeInDiff("side-by-side", "new:19")).toHaveLength(1);
+  });
+
+  it("puts an old-side line's comments under that line of the old side in split view", () => {
+    expect(placeInDiff("side-by-side", "old:11")).toEqual([{
+      key: "old:11",
+      editor: "original",
+      afterLineNumber: 11,
+      oldLineLabel: null,
+      underDeletedBlock: false,
+      items: ["comment on old:11"],
+    }]);
+  });
+
+  it("drops an old-side line the old file does not have in split view", () => {
+    expect(placeInDiff("side-by-side", "old:21")).toEqual([]);
+    expect(placeInDiff("side-by-side", "old:20")).toHaveLength(1);
+  });
+
+  it("puts a deleted line's comments under its block of deleted lines in inline view, named by old line", () => {
+    expect(placeInDiff("inline", "old:11")).toEqual([{
+      key: "old:11",
+      editor: "modified",
+      afterLineNumber: 10,
+      oldLineLabel: 11,
+      underDeletedBlock: true,
+      items: ["comment on old:11"],
+    }]);
+  });
+
+  it("puts an unchanged old line's comments under the same line of the new side in inline view", () => {
+    expect(placeInDiff("inline", "old:13")).toEqual([{
+      key: "old:13",
+      editor: "modified",
+      afterLineNumber: 12,
+      oldLineLabel: null,
+      underDeletedBlock: false,
+      items: ["comment on old:13"],
+    }]);
+  });
+
+  it("drops an old-side line that is in no hunk in inline view", () => {
+    expect(placeInDiff("inline", "old:500")).toEqual([]);
+  });
+
+  it("orders two deleted lines of one block by old line", () => {
+    const groups = placeInDiff("inline", "old:12", "old:11");
+    expect(groups.map((group) => [group.key, group.afterLineNumber, group.oldLineLabel])).toEqual([
+      ["old:11", 10, 11],
+      ["old:12", 10, 12],
+    ]);
+  });
+
+  it("puts a deleted block at the top of the file before the first line", () => {
+    const index = buildHunkLineIndex(fileWith([hunk(1, 1, [del(1), ctx(2, 1)])]));
+    const groups = placeLineItems(commentsOn("old:1"), index, "diff", "inline", LINE_COUNTS);
+    expect(groups.map((group) => [group.afterLineNumber, group.underDeletedBlock])).toEqual([[0, true]]);
+  });
+
+  it("orders groups by side, then line, then old line", () => {
+    const inline = placeInDiff("inline", "old:12", "new:12", "old:10", "new:10", "old:11");
+    expect(inline.map((group) => `${group.key} after ${group.afterLineNumber}`)).toEqual([
+      "new:10 after 10",
+      "old:10 after 10",
+      "old:11 after 10",
+      "old:12 after 10",
+      "new:12 after 12",
+    ]);
+    const split = placeInDiff("side-by-side", "new:10", "old:12", "new:2", "old:3");
+    expect(split.map((group) => `${group.editor} ${group.afterLineNumber}`)).toEqual([
+      "original 3",
+      "original 12",
+      "modified 2",
+      "modified 10",
+    ]);
+  });
+
+  it("keeps every comment of a line in the line's one group", () => {
+    const byLine = new Map([["new:11", ["first", "second"]]]);
+    const groups = placeLineItems(byLine, replacement, "diff", "inline", LINE_COUNTS);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].items).toEqual(["first", "second"]);
+  });
+
+  it("places nothing when there is nothing to place", () => {
+    expect(placeInDiff("inline")).toEqual([]);
+    expect(placeInDiff("side-by-side")).toEqual([]);
+  });
+});
+
+describe("placeLineItems in a deleted file", () => {
+  // The one editor holds the old side, in either view.
+  const deleted = buildHunkLineIndex(fileWith([hunk(1, 0, [del(1), del(2), del(3)])], "deleted"));
+  const counts = { original: 3, modified: 0 };
+
+  it.each(["inline", "side-by-side"] as const)(
+    "puts an old-side line's comments under that line, with no label, in %s view",
+    (viewMode) => {
+      expect(placeLineItems(commentsOn("old:2"), deleted, "original-only", viewMode, counts)).toEqual([{
+        key: "old:2",
+        editor: "original",
+        afterLineNumber: 2,
+        oldLineLabel: null,
+        underDeletedBlock: false,
+        items: ["comment on old:2"],
+      }]);
+    },
+  );
+
+  it("drops an old-side line the file did not have", () => {
+    expect(placeLineItems(commentsOn("old:4"), deleted, "original-only", "inline", counts)).toEqual([]);
+  });
+
+  it("drops new-side lines: the file has no new side", () => {
+    expect(placeLineItems(commentsOn("new:1"), deleted, "original-only", "inline", counts)).toEqual([]);
+    expect(placeLineItems(commentsOn("new:1"), deleted, "original-only", "side-by-side", counts)).toEqual([]);
+  });
+});
+
+describe("placeLineItems in an added file", () => {
+  const added = buildHunkLineIndex(fileWith([hunk(0, 1, [add(1), add(2), add(3)])], "added"));
+  const counts = { original: 0, modified: 3 };
+
+  it.each(["inline", "side-by-side"] as const)(
+    "puts a new-side line's comments under that line in %s view",
+    (viewMode) => {
+      expect(placeLineItems(commentsOn("new:3"), added, "modified-only", viewMode, counts)).toEqual([{
+        key: "new:3",
+        editor: "modified",
+        afterLineNumber: 3,
+        oldLineLabel: null,
+        underDeletedBlock: false,
+        items: ["comment on new:3"],
+      }]);
+    },
+  );
+
+  it("drops a new-side line the file does not have", () => {
+    expect(placeLineItems(commentsOn("new:4"), added, "modified-only", "inline", counts)).toEqual([]);
+  });
+
+  it("drops old-side lines: the file has no old side", () => {
+    expect(placeLineItems(commentsOn("old:1"), added, "modified-only", "inline", counts)).toEqual([]);
+    expect(placeLineItems(commentsOn("old:1"), added, "modified-only", "side-by-side", counts)).toEqual([]);
+  });
+});
+
+describe("zoneOrdinal", () => {
+  // Monaco gives its own zones after a line (the block of deleted lines among
+  // them) ordinal 10000, and draws the zones after one line lowest ordinal first.
+  const MONACO_ZONE_ORDINAL = 10000;
+  const ordinalsOf = (...keys: string[]) => placeInDiff("inline", ...keys).map(zoneOrdinal);
+
+  it("puts a line's own comments above Monaco's zones after the line", () => {
+    for (const ordinal of ordinalsOf("new:10", "old:10")) {
+      expect(ordinal).toBeLessThan(MONACO_ZONE_ORDINAL);
+    }
+  });
+
+  it("puts a deleted line's comments below the block Monaco draws after the same line", () => {
+    for (const ordinal of ordinalsOf("old:11", "old:12")) {
+      expect(ordinal).toBeGreaterThan(MONACO_ZONE_ORDINAL);
+    }
+  });
+
+  it("orders the groups after one line as placeLineItems does, each with an ordinal of its own", () => {
+    const ordinals = ordinalsOf("new:10", "old:10", "old:11", "old:12");
+    expect(ordinals).toEqual([...ordinals].sort((a, b) => a - b));
+    expect(new Set(ordinals).size).toBe(4);
+  });
+
+  it("is a whole number: Monaco drops the fraction", () => {
+    for (const ordinal of ordinalsOf("new:10", "old:10", "old:11")) {
+      expect(Number.isInteger(ordinal)).toBe(true);
+    }
+  });
+});

@@ -385,7 +385,10 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
                 layout={layout}
                 showFullFile={autoExpandAll === true}
                 changeNavRef={changeNavRef}
+                annotationsByLine={annotationsByLine}
                 onAddAnnotation={onAddAnnotation}
+                onDeleteAnnotation={onDeleteAnnotation}
+                onEditAnnotation={onEditAnnotation}
               />
             ) : (
               <LegacyDiffBody
