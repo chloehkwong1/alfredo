@@ -49,7 +49,9 @@ interface Zone {
  * stylesheet lifts a zone above the editor's lines, which would otherwise
  * cover it. Keys typed in a zone still pass the editor on their way to the
  * window, as those typed in its find box would: its commands that act on the
- * text want the focus in the text.
+ * text want the focus in the text. Mouse events pass it too, and one of its
+ * listeners cannot take an SVG element as their target, so the stylesheet
+ * keeps the mouse off the icons in a zone.
  *
  * A zone shows even where the line after it is folded away.
  */

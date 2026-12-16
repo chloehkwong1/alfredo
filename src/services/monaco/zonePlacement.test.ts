@@ -53,7 +53,7 @@ describe("placeLineItems in a two-sided diff", () => {
       editor: "modified",
       afterLineNumber: 11,
       oldLineLabel: null,
-      underDeletedBlock: false,
+      beforeDeletedBlock: false,
       items: ["comment on new:11"],
     }];
     expect(placeInDiff("inline", "new:11")).toEqual(expected);
@@ -72,7 +72,7 @@ describe("placeLineItems in a two-sided diff", () => {
       editor: "original",
       afterLineNumber: 11,
       oldLineLabel: null,
-      underDeletedBlock: false,
+      beforeDeletedBlock: false,
       items: ["comment on old:11"],
     }]);
   });
@@ -82,13 +82,13 @@ describe("placeLineItems in a two-sided diff", () => {
     expect(placeInDiff("side-by-side", "old:20")).toHaveLength(1);
   });
 
-  it("puts a deleted line's comments under its block of deleted lines in inline view, named by old line", () => {
+  it("puts a deleted line's comments above its block of deleted lines in inline view, named by old line", () => {
     expect(placeInDiff("inline", "old:11")).toEqual([{
       key: "old:11",
       editor: "modified",
       afterLineNumber: 10,
       oldLineLabel: 11,
-      underDeletedBlock: true,
+      beforeDeletedBlock: true,
       items: ["comment on old:11"],
     }]);
   });
@@ -99,7 +99,7 @@ describe("placeLineItems in a two-sided diff", () => {
       editor: "modified",
       afterLineNumber: 12,
       oldLineLabel: null,
-      underDeletedBlock: false,
+      beforeDeletedBlock: false,
       items: ["comment on old:13"],
     }]);
   });
@@ -119,7 +119,7 @@ describe("placeLineItems in a two-sided diff", () => {
   it("puts a deleted block at the top of the file before the first line", () => {
     const index = buildHunkLineIndex(fileWith([hunk(1, 1, [del(1), ctx(2, 1)])]));
     const groups = placeLineItems(commentsOn("old:1"), index, "diff", "inline", LINE_COUNTS);
-    expect(groups.map((group) => [group.afterLineNumber, group.underDeletedBlock])).toEqual([[0, true]]);
+    expect(groups.map((group) => [group.afterLineNumber, group.beforeDeletedBlock])).toEqual([[0, true]]);
   });
 
   it("orders groups by side, then line, then old line", () => {
@@ -147,6 +147,14 @@ describe("placeLineItems in a two-sided diff", () => {
     expect(groups[0].items).toEqual(["first", "second"]);
   });
 
+  it("makes no group for a line with nothing on it", () => {
+    const byLine = new Map([["new:10", []], ["new:11", ["only"]], ["old:11", []]]);
+    const groups = placeLineItems(byLine, replacement, "diff", "inline", LINE_COUNTS);
+    expect(groups.map((group) => group.key)).toEqual(["new:11"]);
+    expect(placeLineItems(byLine, replacement, "diff", "side-by-side", LINE_COUNTS).map((group) => group.key))
+      .toEqual(["new:11"]);
+  });
+
   it("places nothing when there is nothing to place", () => {
     expect(placeInDiff("inline")).toEqual([]);
     expect(placeInDiff("side-by-side")).toEqual([]);
@@ -166,7 +174,7 @@ describe("placeLineItems in a deleted file", () => {
         editor: "original",
         afterLineNumber: 2,
         oldLineLabel: null,
-        underDeletedBlock: false,
+        beforeDeletedBlock: false,
         items: ["comment on old:2"],
       }]);
     },
@@ -194,7 +202,7 @@ describe("placeLineItems in an added file", () => {
         editor: "modified",
         afterLineNumber: 3,
         oldLineLabel: null,
-        underDeletedBlock: false,
+        beforeDeletedBlock: false,
         items: ["comment on new:3"],
       }]);
     },
@@ -217,15 +225,35 @@ describe("zoneOrdinal", () => {
   const ordinalsOf = (...keys: string[]) => placeInDiff("inline", ...keys).map(zoneOrdinal);
 
   it("puts a line's own comments above Monaco's zones after the line", () => {
+    expect(ordinalsOf("new:10", "old:10")).toHaveLength(2);
     for (const ordinal of ordinalsOf("new:10", "old:10")) {
       expect(ordinal).toBeLessThan(MONACO_ZONE_ORDINAL);
     }
   });
 
-  it("puts a deleted line's comments below the block Monaco draws after the same line", () => {
+  it("puts a deleted line's comments above the block Monaco draws after the same line", () => {
+    expect(ordinalsOf("old:11", "old:12")).toHaveLength(2);
     for (const ordinal of ordinalsOf("old:11", "old:12")) {
-      expect(ordinal).toBeGreaterThan(MONACO_ZONE_ORDINAL);
+      expect(ordinal).toBeLessThan(MONACO_ZONE_ORDINAL);
     }
+  });
+
+  it("stays above Monaco's block for a deleted line far down a long file", () => {
+    const farDown = buildHunkLineIndex(
+      fileWith([hunk(4_000_000, 4_000_000, [ctx(4_000_000, 4_000_000), del(4_000_001), del(4_000_002)])]),
+    );
+    const groups = placeLineItems(
+      commentsOn("new:4000000", "old:4000001", "old:4000002"),
+      farDown,
+      "diff",
+      "inline",
+      { original: 5_000_000, modified: 5_000_000 },
+    );
+    const ordinals = groups.map(zoneOrdinal);
+    expect(groups.map((group) => group.beforeDeletedBlock)).toEqual([false, true, true]);
+    expect(ordinals).toEqual([...ordinals].sort((a, b) => a - b));
+    expect(new Set(ordinals).size).toBe(3);
+    expect(Math.max(...ordinals)).toBeLessThan(MONACO_ZONE_ORDINAL);
   });
 
   it("orders the groups after one line as placeLineItems does, each with an ordinal of its own", () => {
@@ -234,9 +262,13 @@ describe("zoneOrdinal", () => {
     expect(new Set(ordinals).size).toBe(4);
   });
 
-  it("is a whole number: Monaco drops the fraction", () => {
+  it("is a whole number Monaco keeps as it is, with the one below it free", () => {
+    // Monaco does `ordinal | 0`: a fraction is dropped, and so is anything
+    // past 32 bits.
     for (const ordinal of ordinalsOf("new:10", "old:10", "old:11")) {
-      expect(Number.isInteger(ordinal)).toBe(true);
+      expect(ordinal | 0).toBe(ordinal);
+      expect((ordinal - 1) | 0).toBe(ordinal - 1);
+      expect(Math.abs(ordinal % 2)).toBe(0);
     }
   });
 });

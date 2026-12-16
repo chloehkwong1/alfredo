@@ -30,7 +30,8 @@ interface AnnotationZonesProps {
 /**
  * The saved comments of a file drawn by Monaco, each line's in the zone under
  * that line. Comments on a deleted line that inline view draws inside a block
- * of deleted lines sit under the block, named by their old line number.
+ * of deleted lines sit directly above the block, named by their old line
+ * number, with an arrow down to the block.
  */
 export function AnnotationZones({ groups, zoneNodes, onDeleteAnnotation, onEditAnnotation }: AnnotationZonesProps) {
   return groups.map((group) => {
@@ -40,7 +41,7 @@ export function AnnotationZones({ groups, zoneNodes, onDeleteAnnotation, onEditA
       <>
         {group.oldLineLabel !== null && (
           <div className="alfredo-monaco-zone-old-line px-3 pt-1 text-[10px] text-text-tertiary select-none">
-            old line {group.oldLineLabel}
+            old line {group.oldLineLabel} ↓
           </div>
         )}
         {group.items.map((annotation) => (

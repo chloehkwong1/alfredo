@@ -15,18 +15,18 @@ export interface PlacedGroup<T> {
   editor: ZoneEditor;
   /** 0 puts the zone before the first line. */
   afterLineNumber: number;
-  /** The old-side line to name above the items; `null` when they sit under their own line. */
+  /** The old-side line to name with the items; `null` when they sit under their own line. */
   oldLineLabel: number | null;
   /** The items are on a deleted line that inline view draws inside a block
-   *  of deleted lines: they go under the block. */
-  underDeletedBlock: boolean;
+   *  of deleted lines: they go directly above the block. */
+  beforeDeletedBlock: boolean;
   items: T[];
 }
 
 type Placement = Omit<PlacedGroup<never>, "key" | "items">;
 
 function underOwnLine(editor: ZoneEditor, line: number): Placement {
-  return { editor, afterLineNumber: line, oldLineLabel: null, underDeletedBlock: false };
+  return { editor, afterLineNumber: line, oldLineLabel: null, beforeDeletedBlock: false };
 }
 
 function placeLine(
@@ -53,22 +53,28 @@ function placeLine(
   // is on it too, under its new number.
   const sameLineOnNewSide = index.contextNewLineForOld.get(line);
   if (sameLineOnNewSide !== undefined) return underOwnLine("modified", sameLineOnNewSide);
-  // A deleted line is inside a block Monaco draws after a new-side line.
+  // A deleted line is inside a block Monaco draws after a new-side line. Its
+  // items go between that line and the block, not under the block: inline
+  // view shows the old line numbers in a second editor beside this one, and
+  // Monaco makes room there for a zone right under the same line, above the
+  // deleted lines, wherever the zone is among the zones after that line.
+  // Under the block, the old numbers would stand beside the items.
   const block = deletedBlockFor(index, line);
   if (!block) return null;
-  return { editor: "modified", afterLineNumber: block.afterNewLine, oldLineLabel: line, underDeletedBlock: true };
+  return { editor: "modified", afterLineNumber: block.afterNewLine, oldLineLabel: line, beforeDeletedBlock: true };
 }
 
 /**
  * Where the things on a file's lines are drawn in the Monaco diff.
  *
- * `byLine` is keyed `${"old" | "new"}:${line}`. A line the view cannot show
- * gets no group: one past the end of its side, a side the file does not have,
- * and in inline view an old-side line that is in no hunk.
+ * `byLine` is keyed `${"old" | "new"}:${line}`. A line with nothing on it
+ * gets no group, and neither does a line the view cannot show: one past the
+ * end of its side, a side the file does not have, and in inline view an
+ * old-side line that is in no hunk.
  *
  * Groups come back in reading order: the old side's editor first, then by
- * line, then by old line (so the groups under one block of deleted lines
- * follow the block's lines, after the group of the line above the block).
+ * line, then by old line (so the groups above one block of deleted lines are
+ * in the order of the block's lines, after the group of the line they follow).
  */
 export function placeLineItems<T>(
   byLine: ReadonlyMap<string, T[]>,
@@ -79,6 +85,7 @@ export function placeLineItems<T>(
 ): PlacedGroup<T>[] {
   const placed: { group: PlacedGroup<T>; oldLine: number }[] = [];
   for (const [key, items] of byLine) {
+    if (items.length === 0) continue;
     const [side, lineText] = key.split(":");
     const line = Number(lineText);
     const placement = placeLine(side, line, index, surfaceKind, viewMode, lineCounts);
@@ -97,20 +104,26 @@ export function placeLineItems<T>(
 // block of deleted lines in inline view, the filler that keeps the two sides
 // level, the "hidden lines" bar. It draws the zones after one line lowest
 // ordinal first, and takes its own out and puts them back whenever the diff
-// or a zone changes, so a zone with the same ordinal would end up above them.
-const MONACO_ZONE_ORDINAL = 10000;
+// or a zone changes, so a zone with the same ordinal would end up above them
+// one time and below them the next.
+//
+// Every group goes above Monaco's zones, and the groups before a block are
+// in the order of their old lines. An ordinal is a 32-bit whole number
+// (Monaco does `ordinal | 0`), so they start far enough below 10000 to leave
+// two for each line of any file there could be.
+const FIRST_ORDINAL = -(2 ** 30);
 
 /**
  * The `ordinal` that keeps a group's zone in its place among the zones after
  * the same line, Monaco's own included: a line's own group first (the new
  * side's before the old side's, where inline view shows an unchanged line
- * once for both), then Monaco's zones, then the groups of the deleted lines
- * in Monaco's block, by old line.
+ * once for both), then the groups of the deleted lines in the block Monaco
+ * draws after that line, by old line, then Monaco's zones.
  *
  * Ordinals here are even, which leaves the odd one below each for a second
  * kind of zone that goes above this one on the same line.
  */
 export function zoneOrdinal(group: PlacedGroup<unknown>): number {
-  if (group.underDeletedBlock) return MONACO_ZONE_ORDINAL + 2 * group.oldLineLabel!;
-  return group.key.startsWith("old:") ? 2 : 0;
+  if (group.beforeDeletedBlock) return FIRST_ORDINAL + 4 + 2 * group.oldLineLabel!;
+  return group.key.startsWith("old:") ? FIRST_ORDINAL + 2 : FIRST_ORDINAL;
 }

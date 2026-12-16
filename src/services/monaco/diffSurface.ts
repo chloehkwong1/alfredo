@@ -35,7 +35,7 @@ export interface DiffSurface {
  * `diffEditorViewModel.js`): what Monaco itself runs to keep the cursor's
  * line out of a fold. `monaco.d.ts` leaves it out, and the only way to it
  * that is typed is to move the cursor. Optional, so that a Monaco without it
- * reveals nothing instead of throwing.
+ * reveals nothing instead of throwing; a development build says so once.
  */
 interface UnfoldsToLine {
   ensureModifiedLineIsVisible?: (lineNumber: number, preference: number, transaction: undefined) => void;
@@ -43,6 +43,8 @@ interface UnfoldsToLine {
 
 // `RevealPreference.FromCloserSide`, in the same file.
 const FROM_NEARER_END = 0;
+
+let warnedCannotUnfold = false;
 
 /**
  * Which input mode Monaco uses, for checking both: `localStorage
@@ -177,7 +179,14 @@ export function mountDiffEditor(
         ? lineNumber
         : modifiedLineForOriginal(diffEditor.getLineChanges() ?? [], lineNumber);
       if (modifiedLine === null) return;
-      viewModel.ensureModifiedLineIsVisible?.(modifiedLine, FROM_NEARER_END, undefined);
+      if (viewModel.ensureModifiedLineIsVisible) {
+        viewModel.ensureModifiedLineIsVisible(modifiedLine, FROM_NEARER_END, undefined);
+      } else if (import.meta.env.DEV && !warnedCannotUnfold) {
+        warnedCannotUnfold = true;
+        console.warn(
+          "[monaco] The diff view model has no ensureModifiedLineIsVisible: a comment on a folded line stays folded away.",
+        );
+      }
     },
     dispose() {
       // The editor first: Monaco reports a model disposed under a live diff

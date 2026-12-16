@@ -441,3 +441,14 @@ html[data-theme="everforest-light"] .dot-glow-error { box-shadow: 0 0 6px 1px co
   display: flow-root;
   font-family: var(--font-sans);
 }
+/* An icon in a zone is never what the mouse is on: the button or the text
+   around it is. Monaco reads the `className` of whatever a mouse-up in the
+   editor lands on as a string (`hideUnchangedRegionsFeature.js`, the two
+   `onMouseUp` listeners), and an SVG element's is not one, so a mouse-up on
+   an icon would throw there. The event itself has to go on to the window:
+   drags that started elsewhere, Monaco's own fold handles among them, end on
+   a mouse-up there. */
+.monaco-editor .alfredo-monaco-zone svg,
+.monaco-editor .alfredo-monaco-zone svg * {
+  pointer-events: none;
+}

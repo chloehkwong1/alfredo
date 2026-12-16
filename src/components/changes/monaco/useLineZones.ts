@@ -53,7 +53,8 @@ function useSideZones(
  * its content keeps its state through every refresh of the diff.
  *
  * A zone on a line that is folded away with the unchanged lines around it
- * opens the fold as far as the line, and again whenever the fold closes.
+ * opens the fold as far as the line, and again whenever the fold closes,
+ * whatever closed it: a fold never stays closed over a zone's line.
  */
 export function useLineZones(
   surface: DiffSurface | null,
@@ -75,8 +76,10 @@ export function useLineZones(
     latestZones.current = zones;
   });
 
-  // Folds close when a new diff makes new ones and when "Show diffs only"
-  // comes back on. Both sides fold the same lines at the same time, and an
+  // A fold never stays closed over a zone's line. Folds close when a new diff
+  // makes new ones, when "Show diffs only" comes back on, and when the reader
+  // drags a fold's handle back over lines it had opened; each time, the line
+  // is shown again. Both sides fold the same lines at the same time, and an
   // editor that is not one side of a diff folds nothing.
   const foldingSide = surface?.modified ?? null;
   useEffect(() => {
