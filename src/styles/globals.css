@@ -402,3 +402,17 @@ html[data-theme="everforest-light"] .dot-glow-error { box-shadow: 0 0 6px 1px co
   70% { box-shadow: 0 0 0 16px rgba(168, 85, 247, 0); }
   100% { box-shadow: 0 0 0 0 rgba(168, 85, 247, 0); }
 }
+
+/* Monaco diff view: the "+" in the gutter of the line under the mouse, which
+   starts a comment on that line (useCommentGutter.ts). Monaco draws the
+   element, in the editor's font; this gives it the look of the "+" a line of
+   the legacy renderer shows on hover. */
+.monaco-editor .margin-view-overlays .alfredo-monaco-comment-plus {
+  color: var(--accent-primary);
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+.monaco-editor .margin-view-overlays .alfredo-monaco-comment-plus::before {
+  content: "+";
+}

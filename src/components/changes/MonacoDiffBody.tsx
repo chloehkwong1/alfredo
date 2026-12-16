@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { editor } from "monaco-editor";
-import type { DiffFile } from "../../types";
+import type { DiffFile, DiffSide } from "../../types";
 import type { DiffContent } from "../../hooks/useDiffContent";
 import { loadMonaco } from "../../services/monaco/loader";
 import { isRenderable, surfaceKindFor } from "../../services/monaco/decorations";
@@ -12,8 +12,10 @@ import {
   viewModeOptions,
 } from "../../services/monaco/diffSurface";
 import type { DiffSurface, MonacoDiffMode } from "../../services/monaco/diffSurface";
+import { buildHunkLineIndex } from "../../services/monaco/hunkLines";
 import { pathToLanguageId } from "../../services/monaco/languages";
 import type { DiffLayout } from "../../services/monaco/renderer";
+import { useCommentGutter } from "./monaco/useCommentGutter";
 
 /** Moves the view to the next or the previous change in the file. */
 export type ChangeNavigator = (dir: "next" | "previous") => void;
@@ -32,6 +34,8 @@ export interface MonacoDiffBodyProps {
   /** Holds the way to step through this file's changes while its diff is
    *  drawn, `null` otherwise. An added or deleted file has none to step through. */
   changeNavRef?: React.MutableRefObject<ChangeNavigator | null>;
+  /** Start a comment on a line, or put away the one being written on it. */
+  onAddAnnotation: (filePath: string, lineNumber: number, side: DiffSide) => void;
 }
 
 function debugEnabled(): boolean {
@@ -80,6 +84,7 @@ export function MonacoDiffBody({
   layout,
   showFullFile,
   changeNavRef,
+  onAddAnnotation,
 }: MonacoDiffBodyProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The mounted editors: `null` until Monaco has loaded, and again once they
@@ -191,6 +196,9 @@ export function MonacoDiffBody({
       changeNavRef.current = null;
     };
   }, [surface, changeNavRef]);
+
+  const hunkLines = useMemo(() => buildHunkLineIndex(file), [file]);
+  useCommentGutter(surface, { filePath: file.path, hunkLines, viewMode, onAddAnnotation });
 
   if (content.status === "loading") {
     return <div className="px-4 py-3 text-sm text-text-secondary">Loading file…</div>;
