@@ -1,0 +1,26 @@
+src/services/monaco/renderer.ts
+  s_1a8626c48e4dac::t_068ec80a0e571a 1-57
+src/services/monaco/renderer.test.ts
+  s_1a8626c48e4dac::t_068ec80a0e571a 1-57
+src/components/commandPalette/useCommandRegistry.ts
+  s_1a8626c48e4dac::t_f3cd722a4b229e 2-7,274-291,446-448,480
+src/components/changes/DiffFileCard.tsx
+  s_1a8626c48e4dac::t_dc2142b343695f 8,356
+  s_1a8626c48e4dac::t_f3cd722a4b229e 215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ad626a70ad0ad61f869ebb0f148647dc15058c27",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
