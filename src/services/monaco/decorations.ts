@@ -38,7 +38,8 @@ export type DiffContent =
  * Where one side of a file's text comes from: nowhere (the side does not
  * exist, or is binary or over 5 MB), the diff list, or a fetch of its own for
  * a side over 1 MB. A fetched side's `version` names the text it returns: its
- * blob, or for a working-tree file its hunks, which change whenever the file does.
+ * blob, or for a working-tree file a hash of its hunks, which change whenever
+ * the file does.
  */
 export type SideSource =
   | { kind: "none" }
@@ -60,12 +61,37 @@ export function sideSource(file: DiffFile, side: "original" | "modified"): SideS
   if (oversized.blobOid != null) {
     return { kind: "on-demand", version: oversized.blobOid, blobOid: oversized.blobOid };
   }
-  // The working-tree file has no blob. Every header and line of the hunks,
-  // so any edit to the file gives a new version.
-  const hunkText = file.hunks
-    .map((hunk) => [hunk.header, ...hunk.lines.map((line) => line.content)].join("\n"))
-    .join("\n");
-  return { kind: "on-demand", version: `worktree\n${hunkText}`, blobOid: null };
+  // The working-tree file has no blob, but its hunks change whenever it does.
+  return { kind: "on-demand", version: `worktree:${hunksHash(file.hunks)}`, blobOid: null };
+}
+
+/**
+ * A 64-bit hash of every hunk header and line, as 16 hex characters: short
+ * whatever the hunks hold (an untracked file's one hunk is the whole file),
+ * and different when any of their text changes. Two 32-bit FNV-style lanes
+ * with a final mix (the cyrb53 scheme). Each line ends with a code no UTF-16
+ * unit has, so text moving across a line break changes the hash too.
+ */
+function hunksHash(hunks: DiffFile["hunks"]): string {
+  const LINE_END = 0x10000;
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  const mix = (code: number) => {
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  };
+  const mixLine = (text: string) => {
+    for (let i = 0; i < text.length; i++) mix(text.charCodeAt(i));
+    mix(LINE_END);
+  };
+  for (const hunk of hunks) {
+    mixLine(hunk.header);
+    for (const line of hunk.lines) mixLine(line.content);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const hex = (n: number) => (n >>> 0).toString(16).padStart(8, "0");
+  return hex(h2) + hex(h1);
 }
 
 type SideState = { status: "ready"; text: string | null } | { status: "loading" } | { status: "unavailable" };

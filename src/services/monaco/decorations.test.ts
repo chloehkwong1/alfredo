@@ -91,7 +91,7 @@ describe("sideSource", () => {
     expect(sideSource(file, "original")).toEqual({ kind: "on-demand", blobOid: "a1b2", version: "a1b2" });
   });
 
-  it("names a working-tree side's version after the hunks, which change whenever the file does", () => {
+  describe("a working-tree side's version", () => {
     const onDisk = { modifiedOversized: { blobOid: null } };
     const version = (file: DiffFile) => {
       const source = sideSource(file, "modified");
@@ -101,12 +101,36 @@ describe("sideSource", () => {
     };
     const polled = version(modifiedFile(onDisk));
 
-    expect(version(modifiedFile(onDisk))).toBe(polled);
-    expect(version(modifiedFile(onDisk, [" a", "-b", "+c2"]))).not.toBe(polled);
-    expect(version(modifiedFile(onDisk, [" a", "+b", "-c"]))).not.toBe(polled);
-    const moved = modifiedFile(onDisk);
-    moved.hunks[0].header = "@@ -4,2 +4,2 @@";
-    expect(version(moved)).not.toBe(polled);
+    it("stays the same for the same hunks arriving as new objects", () => {
+      expect(version(modifiedFile(onDisk))).toBe(polled);
+    });
+
+    it("changes when any hunk line changes", () => {
+      expect(version(modifiedFile(onDisk, [" a", "-b", "+c2"]))).not.toBe(polled);
+      expect(version(modifiedFile(onDisk, [" a", "+b", "-c"]))).not.toBe(polled);
+      expect(version(modifiedFile(onDisk, [" a", "-b", "+c", "+d"]))).not.toBe(polled);
+      expect(version(modifiedFile(onDisk, [" a", "-b"]))).not.toBe(polled);
+    });
+
+    it("changes when text moves across a line break", () => {
+      expect(version(modifiedFile(onDisk, ["+ab", "+c"])))
+        .not.toBe(version(modifiedFile(onDisk, ["+ab+", "c"])));
+    });
+
+    it("changes when a hunk header changes", () => {
+      const moved = modifiedFile(onDisk);
+      moved.hunks[0].header = "@@ -4,2 +4,2 @@";
+      expect(version(moved)).not.toBe(polled);
+    });
+
+    it("stays short however big the hunks are", () => {
+      // An untracked 1.5 MB file: every line is in its one hunk.
+      const lines = Array.from({ length: 30_000 }, (_, n) => `+"screens.step_${n}.helper": "Helper copy for step ${n}",`);
+      const big = version(modifiedFile(onDisk, lines));
+      expect(big.length).toBeLessThan(64);
+      lines[29_999] = lines[29_999].replace("Helper", "Halper");
+      expect(version(modifiedFile(onDisk, lines))).not.toBe(big);
+    });
   });
 });
 
