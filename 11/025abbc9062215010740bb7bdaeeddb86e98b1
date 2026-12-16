@@ -1,0 +1,23 @@
+src/services/monaco/theme.ts
+  s_1a8626c48e4dac::t_d5417045ac17e3 19-24,41-44
+src/services/monaco/loader.ts
+  s_1a8626c48e4dac::t_d5417045ac17e3 46-55,86-89,103-105
+src/services/monaco/theme.test.ts
+  s_1a8626c48e4dac::t_34b34656a9f07f 35,39-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "11025abbc9062215010740bb7bdaeeddb86e98b1",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
