@@ -1,0 +1,28 @@
+src/harness/diffHarness.tsx
+  s_1a8626c48e4dac::t_67d33170145526 1-187
+diff-harness.html
+  s_1a8626c48e4dac::t_6d21714a824f21 1-17
+src/harness/fixtures.ts
+  s_1a8626c48e4dac::t_4435af75b5d580 230-232
+  s_1a8626c48e4dac::t_f616a75b36a04e 536-547,561-573,606-620,660-661,666-667
+  s_1a8626c48e4dac::t_16f1ff8faaadeb 553,555
+  s_1a8626c48e4dac::t_29c604d84f0fcf 1-229,233-535,548-552,554,556-560,574-605,621-659,662-665,668-684
+src/harness/mockBackend.ts
+  s_1a8626c48e4dac::t_b30cb46320f4be 1-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "459926555317f6732ec999bd689fc252c74d9d82",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
