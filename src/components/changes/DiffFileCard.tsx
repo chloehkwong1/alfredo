@@ -5,6 +5,7 @@ import { useThemeMode } from "../../hooks/useThemeMode";
 import { UnifiedDiffBody } from "./UnifiedDiffBody";
 import { SplitDiffBody } from "./SplitDiffBody";
 import { MonacoDiffBody } from "./MonacoDiffBody";
+import { useMonacoDiffEnabled } from "../../services/monaco/renderer";
 import { MarkdownView } from "./MarkdownView";
 import { AnnotationInput } from "./AnnotationInput";
 import { groupPrCommentsByLine } from "./prCommentLookup";
@@ -16,11 +17,6 @@ import type {
   Annotation,
   PrComment,
 } from "../../types";
-
-function isMonacoFlagOn(): boolean {
-  return typeof window !== "undefined"
-    && window.localStorage.getItem("alfredo:monaco") === "1";
-}
 
 // Experiment flag: set `alfredo:no-sticky-diff` to "1" to drop sticky positioning
 // while debugging WebKit compositing-layer corruption in the diff view.
@@ -216,6 +212,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
 
     const isMarkdown = isMarkdownPath(file.path);
     const supportsRendered = isMarkdown && file.status !== "deleted";
+    const monacoEnabled = useMonacoDiffEnabled("stacked");
     const fileViewMode = useFileViewModeStore((s) => s.modes[file.path] ?? "diff");
     const setModeForPath = useFileViewModeStore((s) => s.setMode);
     const setFileViewMode = useCallback(
@@ -356,7 +353,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
         )}
         {expanded && hasBeenVisible && (!supportsRendered || fileViewMode === "diff") && (
           <div className="bg-bg-primary overflow-x-auto">
-            {isMonacoFlagOn() ? (
+            {monacoEnabled ? (
               <MonacoDiffBody
                 file={file}
                 viewMode={viewMode === "side-by-side" ? "side-by-side" : "inline"}

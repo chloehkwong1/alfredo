@@ -1,4 +1,10 @@
 import { useMemo } from "react";
+import {
+  MONACO_DIFF_DEFAULTS,
+  monacoDiffOverride,
+  setMonacoDiffOverride,
+  useMonacoDiffOverride,
+} from "../../services/monaco/renderer";
 import type { LucideIcon } from "lucide-react";
 import {
   GitBranch,
@@ -265,6 +271,24 @@ function buildCommands(activeWorktreeId: string | null, activeWorktree?: Worktre
       enabled: () => !!activeWorktree?.prStatus,
     },
 
+    // ── Diff renderer ──
+    {
+      id: "use-monaco-diff-view",
+      label: "Use Monaco diff view (preview)",
+      category: "actions",
+      action: () => setMonacoDiffOverride("on"),
+      enabled: () => monacoDiffOverride() !== "on",
+    },
+    {
+      id: "use-classic-diff-view",
+      label: "Use classic diff view",
+      category: "actions",
+      action: () => setMonacoDiffOverride("off"),
+      enabled: () =>
+        monacoDiffOverride() !== "off"
+        && (MONACO_DIFF_DEFAULTS.fill || MONACO_DIFF_DEFAULTS.stacked || monacoDiffOverride() === "on"),
+    },
+
     // ── Navigation ──
     {
       id: "go-to-settings",
@@ -419,6 +443,9 @@ export function useCommandRegistry(
   const worktrees = useWorkspaceStore((s) => s.worktrees);
   const checkRuns = usePrStore((s) => activeWorktreeId ? s.checkRuns[activeWorktreeId] ?? EMPTY_CHECK_RUNS : EMPTY_CHECK_RUNS);
 
+  // enabled() is evaluated inside the memo, so re-run it when the override changes.
+  const diffOverride = useMonacoDiffOverride();
+
   return useMemo(() => {
     const activeWorktree = worktrees.find((wt) => wt.id === activeWorktreeId);
 
@@ -450,5 +477,5 @@ export function useCommandRegistry(
       }
     }
     return grouped;
-  }, [activeWorktreeId, worktrees, checkRuns, deps]);
+  }, [activeWorktreeId, worktrees, checkRuns, deps, diffOverride]);
 }
