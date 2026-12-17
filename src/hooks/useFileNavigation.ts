@@ -70,6 +70,8 @@ export function useFileNavigation(displayFiles: DiffFile[], viewMode: string) {
   // Keyboard shortcuts: ]/n next file, [/p prev file, x toggle collapse, Escape exit focused mode
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      // ⌘N, ⇧⌘P, ⌘X, ⌘[ and ⌘] are other shortcuts, not file navigation.
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTypingTarget(e.target)) return;
 
       if (e.key === "Escape" && focusedFilePath) {

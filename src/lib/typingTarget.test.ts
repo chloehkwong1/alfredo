@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { isTypingTarget } from "./typingTarget";
+import { isDiffCodeTarget, isTypingTarget } from "./typingTarget";
 
 /** Builds `html` in the document and returns the element marked `data-target`. */
 function target(html: string): HTMLElement {
@@ -55,5 +55,30 @@ describe("isTypingTarget", () => {
 
   it("is false for null", () => {
     expect(isTypingTarget(null)).toBe(false);
+  });
+});
+
+describe("isDiffCodeTarget", () => {
+  it("is true for Monaco's hidden textarea", () => {
+    const el = target(`<div class="monaco-editor"><textarea class="inputarea" data-target></textarea></div>`);
+    expect(isDiffCodeTarget(el)).toBe(true);
+  });
+
+  it("is true for Monaco's EditContext input", () => {
+    const el = target(`<div class="monaco-editor"><div class="native-edit-context" data-target></div></div>`);
+    expect(isDiffCodeTarget(el)).toBe(true);
+  });
+
+  it("is false for a text field in a view zone inside the editor", () => {
+    const el = target(
+      `<div class="monaco-editor"><div class="alfredo-monaco-zone"><textarea data-target></textarea></div></div>`,
+    );
+    expect(isDiffCodeTarget(el)).toBe(false);
+  });
+
+  it("is false outside an editor", () => {
+    expect(isDiffCodeTarget(target(`<textarea data-target></textarea>`))).toBe(false);
+    expect(isDiffCodeTarget(document.body)).toBe(false);
+    expect(isDiffCodeTarget(null)).toBe(false);
   });
 });

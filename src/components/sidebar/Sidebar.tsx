@@ -31,7 +31,7 @@ import { stopServerAndReleasePort } from "../../services/portReclaim";
 import { bulkMoveToColumn, bulkArchive, undoBulkMove } from "../../services/bulkWorktreeActions";
 import { sortColumnWorktrees, type WorktreeOrderMap } from "../../lib/worktreeOrder";
 import { isVisibleWorktree } from "../../lib/worktreeVisibility";
-import { isTypingTarget } from "../../lib/typingTarget";
+import { isDiffCodeTarget, isTypingTarget } from "../../lib/typingTarget";
 import { LifecycleNudge } from "./LifecycleNudge";
 import { columnLabel, visibleColumnOrder } from "./StatusGroup";
 import { useToastStore } from "../../stores/toastStore";
@@ -441,12 +441,12 @@ function Sidebar({
       if (e.key !== "Escape") return;
       // Escape that something else consumed (Radix closes a menu or dialog
       // with preventDefault, before this window listener runs) or that is
-      // aimed at a terminal pane or text field is not a "deselect".
-      if (e.defaultPrevented) return;
-      const active = document.activeElement as HTMLElement | null;
-      const tag = active?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || active?.isContentEditable) return;
-      if (active?.closest?.(".xterm")) return;
+      // aimed at a terminal pane or text field is not a "deselect". The code
+      // of a diff editor prevents every Escape, so there it says nothing.
+      if (e.defaultPrevented && !isDiffCodeTarget(e.target)) return;
+      const active = document.activeElement;
+      if (isTypingTarget(active)) return;
+      if (active?.closest(".xterm")) return;
       clearWorktreeSelection();
     };
     window.addEventListener("keydown", onKey);
