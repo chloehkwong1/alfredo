@@ -20,6 +20,7 @@ import { annotationZone, AnnotationZones } from "./monaco/AnnotationZones";
 import { threadZone, ThreadZones } from "./monaco/ThreadZones";
 import { useCommentGutter } from "./monaco/useCommentGutter";
 import { useLineZones } from "./monaco/useLineZones";
+import { useSearchHighlights } from "./monaco/useSearchHighlights";
 import { useZoneReveal } from "./monaco/useZoneReveal";
 
 /** Moves the view to the next or the previous change in the file. */
@@ -60,6 +61,12 @@ export interface MonacoDiffBodyProps {
    *  reply to a thread or a resolve needs. */
   repoRoot: string;
   prNumber?: number;
+  /** What is in the search bar, as it is typed: its matches in this file are
+   *  highlighted. */
+  searchQuery?: string;
+  /** The match the reader is on when it is in this file, by hunk and line:
+   *  it is highlighted more strongly and brought into view. */
+  activeSearchMatch?: { hunkIndex: number; lineIndex: number } | null;
 }
 
 // What ends a line in a Monaco model.
@@ -122,6 +129,8 @@ export function MonacoDiffBody({
   onSendToClaude,
   repoRoot,
   prNumber,
+  searchQuery = "",
+  activeSearchMatch = null,
 }: MonacoDiffBodyProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The mounted editors: `null` until Monaco has loaded, and again once they
@@ -266,6 +275,16 @@ export function MonacoDiffBody({
     : null;
   const jumpZone = jumpGroup && threadZone(jumpGroup);
   useZoneReveal(surface, layout, highlightCommentLine, jumpZone, jumpZone ? zoneNodes.get(jumpZone.key) : undefined);
+
+  useSearchHighlights(surface, {
+    file,
+    hunkLines,
+    surfaceKind,
+    viewMode,
+    layout,
+    searchQuery,
+    activeSearchMatch,
+  });
 
   if (content.status === "loading") {
     return <div className="px-4 py-3 text-sm text-text-secondary">Loading file…</div>;

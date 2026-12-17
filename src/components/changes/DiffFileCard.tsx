@@ -396,6 +396,8 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
                 onSendToClaude={onSendToClaude}
                 repoRoot={repoRoot}
                 prNumber={prNumber}
+                searchQuery={searchQuery}
+                activeSearchMatch={activeSearchMatch}
               />
             ) : (
               <LegacyDiffBody

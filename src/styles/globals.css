@@ -421,6 +421,27 @@ html[data-theme="everforest-light"] .dot-glow-error { box-shadow: 0 0 6px 1px co
   cursor: pointer;
 }
 
+/* Monaco diff view: what the search bar finds (useSearchHighlights.ts), in
+   the legacy renderer's colours. Monaco draws a match's element behind the
+   text. The variables carry their own alpha, so the tint of a changed line
+   shows through, as it does in the legacy renderer. */
+.monaco-editor .alfredo-monaco-search-match {
+  background-color: var(--search-match);
+  border-radius: 1px;
+}
+.monaco-editor .alfredo-monaco-search-match-active {
+  background-color: var(--search-match-active);
+  border-radius: 1px;
+}
+/* A block of deleted lines in inline view takes no highlight: the old line
+   numbers beside a block that holds a match are tinted instead. */
+.monaco-editor .margin-view-overlays .alfredo-monaco-search-block {
+  background-color: var(--search-match);
+}
+.monaco-editor .margin-view-overlays .alfredo-monaco-search-block-active {
+  background-color: var(--search-match-active);
+}
+
 /* Monaco diff view: a zone between two lines, which holds the comments on a
    line (viewZones.ts). Monaco positions the frame and sets its height; the
    zone inside it is as tall as what it holds.

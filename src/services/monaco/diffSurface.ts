@@ -31,6 +31,29 @@ export interface DiffSurface {
 }
 
 /**
+ * Runs `then` once Monaco has worked out the surface's first diff: at once
+ * when it already has, and for a one-sided file, which has none to work out.
+ * Returns the way to stop waiting.
+ *
+ * Until then nothing is folded, and scrolling would be undone when the folds
+ * appear: Monaco keeps the view where it is by its first line, and that line
+ * is most often one that gets folded.
+ */
+export function afterFirstDiff(surface: DiffSurface, then: () => void): () => void {
+  const diffEditor = surface.diffEditor;
+  if (!diffEditor || diffEditor.getLineChanges() !== null) {
+    then();
+    return () => {};
+  }
+  const firstDiff = diffEditor.onDidUpdateDiff(() => {
+    if (diffEditor.getLineChanges() === null) return;
+    firstDiff.dispose();
+    then();
+  });
+  return () => firstDiff.dispose();
+}
+
+/**
  * `DiffEditorViewModel.ensureModifiedLineIsVisible` (monaco-editor 0.57,
  * `diffEditorViewModel.js`): what Monaco itself runs to keep the cursor's
  * line out of a fold. `monaco.d.ts` leaves it out, and the only way to it

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { editor } from "monaco-editor";
+import { afterFirstDiff } from "../../../services/monaco/diffSurface";
 import type { DiffSurface } from "../../../services/monaco/diffSurface";
 import type { DiffLayout } from "../../../services/monaco/renderer";
 import { scrollTopToShow } from "../../../services/monaco/zonePlacement";
@@ -105,21 +106,9 @@ export function useZoneReveal(
       showWhenFitted(FRAMES_TO_FIT);
     });
 
-    // Until the first diff is worked out nothing is folded. Scrolling then
-    // would be undone when the folds appear: Monaco keeps the view where it
-    // is by its first line, and that line is most often one that gets folded.
-    const diffEditor = surface.diffEditor;
-    if (!diffEditor || diffEditor.getLineChanges() !== null) {
-      reveal();
-      return () => cancelAnimationFrame(frame);
-    }
-    const firstDiff = diffEditor.onDidUpdateDiff(() => {
-      if (diffEditor.getLineChanges() === null) return;
-      firstDiff.dispose();
-      reveal();
-    });
+    const stopWaiting = afterFirstDiff(surface, reveal);
     return () => {
-      firstDiff.dispose();
+      stopWaiting();
       cancelAnimationFrame(frame);
     };
   }, [surface, layout, request, editor, line, node]);
