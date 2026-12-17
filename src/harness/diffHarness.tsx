@@ -42,8 +42,12 @@ declare global {
   interface Window {
     __alfredoHarness?: {
       mutateFile: (path: string) => void;
-      /** Live Monaco code editors (a diff editor holds two) and text models. */
-      counts: () => { editors: number; models: number };
+      /**
+       * Live Monaco code editors (a diff editor holds two) and text models,
+       * and how many workers Monaco has asked for so far, by label. A diff
+       * needs the plain editor worker and no other.
+       */
+      counts: () => { editors: number; models: number; workers: Record<string, number> };
       lastInvokes: RecordedInvoke[];
       /** The app's own stores, as this page holds them. */
       stores: { workspace: typeof useWorkspaceStore; pr: typeof usePrStore };
@@ -87,14 +91,22 @@ const backend = installMockBackend(scenario, (comments) => {
 // The app's own loader brings Monaco in on demand, and the legacy renderer is
 // checked for never doing so, so the harness must not import it up front. The
 // loader announces itself by setting `window.MonacoEnvironment`; pick up the
-// same module instance then, for `counts()`.
+// same module instance then, for `counts()`, and count the workers Monaco asks
+// the loader for from then on.
 let monaco: MonacoNamespace | null = null;
 let monacoEnvironment = window.MonacoEnvironment;
+const workersCreated: Record<string, number> = {};
 Object.defineProperty(window, "MonacoEnvironment", {
   configurable: true,
   get: () => monacoEnvironment,
   set: (next: Window["MonacoEnvironment"]) => {
-    monacoEnvironment = next;
+    monacoEnvironment = next && {
+      ...next,
+      getWorker(moduleId, label) {
+        workersCreated[label] = (workersCreated[label] ?? 0) + 1;
+        return next.getWorker(moduleId, label);
+      },
+    };
     void import("monaco-editor").then((loaded) => {
       monaco = loaded;
     });
@@ -107,6 +119,7 @@ window.__alfredoHarness = {
   counts: () => ({
     editors: monaco?.editor.getEditors().length ?? 0,
     models: monaco?.editor.getModels().length ?? 0,
+    workers: { ...workersCreated },
   }),
   stores: { workspace: useWorkspaceStore, pr: usePrStore },
 };

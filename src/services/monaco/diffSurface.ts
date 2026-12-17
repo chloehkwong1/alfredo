@@ -114,6 +114,21 @@ function editorOptions(layout: DiffLayout): editor.IEditorConstructionOptions {
       // the editor — but Monaco still captures wheel events by default.
       : { vertical: "hidden", alwaysConsumeMouseWheel: false, handleMouseWheel: false },
     showFoldingControls: "always",
+    // Nothing here asks a language service: no hover cards, inlay hints,
+    // colour swatches, same-symbol highlights, links, CodeLens, parameter
+    // hints or suggestions. The language modes register no providers for
+    // them either (`loader.ts`); these keep the editor from looking for one,
+    // and from asking the editor worker for links, colours and word ranges
+    // on its own. (Lightbulbs need no option: a read-only editor never
+    // computes code actions, `codeActionModel.js`.)
+    hover: { enabled: "off" },
+    inlayHints: { enabled: "off" },
+    colorDecorators: false,
+    occurrencesHighlight: "off",
+    links: false,
+    codeLens: false,
+    parameterHints: { enabled: false },
+    quickSuggestions: false,
   };
 }
 
@@ -263,10 +278,9 @@ export function mountOneSidedEditor(
     model,
     // What a diff editor sets on each of its sides whatever it is given
     // (`diffEditorEditors.js`, `_adjustOptionsForSubEditor`). Without them a
-    // one-sided file would grow fold arrows, CodeLens and sticky scroll that
-    // no other file in the view has.
+    // one-sided file would grow fold arrows and sticky scroll that no other
+    // file in the view has.
     folding: false,
-    codeLens: false,
     stickyScroll: { enabled: false },
     fixedOverflowWidgets: true,
   });

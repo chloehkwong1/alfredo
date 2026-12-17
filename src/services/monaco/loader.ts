@@ -53,7 +53,7 @@ export function loadMonaco(): Promise<MonacoNamespace> {
     // @ts-expect-error Monaco ships no types for its internal modules.
     import("monaco-editor/base/common/platform.js"),
   ]).then(([monaco, { registerTomlAndErb }, { KeybindingsRegistry }, { isMacintosh }]) => {
-    turnOffValidation(monaco);
+    turnOffLanguageServices(monaco);
     keepOnlyReadingKeys(monaco, KeybindingsRegistry, isMacintosh);
     registerTomlAndErb(monaco.languages);
     keepMonacoOnAppTheme(monaco.editor);
@@ -64,27 +64,39 @@ export function loadMonaco(): Promise<MonacoNamespace> {
 }
 
 /**
- * A diff is read, not edited: no language-service markers, no squiggles.
+ * A diff is read, not edited: no language service at all. Hover types,
+ * go-to-definition, inlay hints, colour swatches, outlines and markers each
+ * come from a provider that a language mode registers, and every one of them
+ * asks the mode's worker (TypeScript's is 6.9 MB, and JSON's takes a copy of
+ * both sides of a file). A mode registers only the providers whose flag is
+ * set, so with every flag off it never starts its worker.
  *
- * With `diagnostics` off a language mode never creates its diagnostics
- * adapter. `setDiagnosticsOptions` / `setOptions({ validate: false })` would
- * hide the markers too, but keep the adapter, which still calls the language
- * worker for every model on every content change. Monaco 0.57's HTML mode has
- * no diagnostics adapter; the flag is set there so it stays off if one appears.
+ * The flags must be off before a model of the language exists: the
+ * TypeScript, CSS and HTML modes read them once, when the first one is
+ * created (`setupMode` in `languages/features/typescript/tsMode.js`,
+ * `css/cssMode.js`, `html/htmlMode.js`).
+ *
+ * JSON keeps `tokens`: Monaco has no Monarch grammar for it, and that flag is
+ * its tokeniser (`json/jsonMode.js`), which runs on the page, not in a worker.
+ * Every other language here is coloured by its Monarch grammar.
+ *
+ * The plain editor worker still starts: it computes the diff.
  */
-function turnOffValidation({ typescript, json, css, html }: MonacoNamespace): void {
-  withoutDiagnostics(typescript.typescriptDefaults);
-  withoutDiagnostics(typescript.javascriptDefaults);
-  withoutDiagnostics(json.jsonDefaults);
-  withoutDiagnostics(css.cssDefaults);
-  withoutDiagnostics(css.scssDefaults);
-  withoutDiagnostics(css.lessDefaults);
-  withoutDiagnostics(html.htmlDefaults);
+function turnOffLanguageServices({ typescript, json, css, html }: MonacoNamespace): void {
+  withEveryFeatureOff(typescript.typescriptDefaults);
+  withEveryFeatureOff(typescript.javascriptDefaults);
+  withEveryFeatureOff(json.jsonDefaults, { tokens: true });
+  withEveryFeatureOff(css.cssDefaults);
+  withEveryFeatureOff(css.scssDefaults);
+  withEveryFeatureOff(css.lessDefaults);
+  withEveryFeatureOff(html.htmlDefaults);
 }
 
-function withoutDiagnostics<Mode extends { readonly diagnostics?: boolean }>(defaults: {
-  readonly modeConfiguration: Mode;
-  setModeConfiguration(modeConfiguration: Mode): void;
-}): void {
-  defaults.setModeConfiguration({ ...defaults.modeConfiguration, diagnostics: false });
+function withEveryFeatureOff<Mode extends object>(
+  defaults: { readonly modeConfiguration: Mode; setModeConfiguration(modeConfiguration: Mode): void },
+  kept: Partial<Mode> = {},
+): void {
+  // Monaco's defaults name every flag a mode has, each set to `true`.
+  const off = Object.fromEntries(Object.keys(defaults.modeConfiguration).map((feature) => [feature, false]));
+  defaults.setModeConfiguration({ ...(off as Mode), ...kept });
 }
