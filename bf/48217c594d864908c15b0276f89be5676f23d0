@@ -1,0 +1,31 @@
+src/components/changes/MonacoDiffBody.tsx
+  s_1a8626c48e4dac::t_16e07696500f3c 5,72
+src/components/changes/ChangesView.tsx
+  s_1a8626c48e4dac::t_16e07696500f3c 580-584
+src/components/changes/monaco/useSearchHighlights.ts
+  s_1a8626c48e4dac::t_16e07696500f3c 4,26,33-39
+  s_1a8626c48e4dac::t_49f890104d315f 27,299-305
+src/components/changes/DiffFileCard.tsx
+  s_1a8626c48e4dac::t_16e07696500f3c 14,78,493
+src/hooks/useDiffSearch.ts
+  s_1a8626c48e4dac::t_16e07696500f3c 12-22,35,79,145-148
+src/components/changes/monaco/useEditorRange.ts
+  s_1a8626c48e4dac::t_49f890104d315f 190-194,201-203,208-210
+  s_1a8626c48e4dac::t_16e07696500f3c 6,25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bf48217c594d864908c15b0276f89be5676f23d0",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
