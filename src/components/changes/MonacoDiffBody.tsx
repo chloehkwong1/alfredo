@@ -161,13 +161,26 @@ function fitterInPage(
   };
 }
 
+// Why a file is not drawn, as the notice in its place ends.
+const NOT_AVAILABLE = {
+  noText: "file is binary or exceeds 5 MB.",
+  // A side over 1 MB is fetched on its own, and every try failed.
+  fetchFailed: "the file could not be loaded.",
+  // Monaco itself did not load.
+  viewerFailed: "the diff viewer failed to load.",
+};
+
 /**
  * What stands in for a file that cannot be drawn. In the stacked layout it
  * takes over a place the card kept `reservedHeight` tall, and comes down to
  * its own height the way the editors come to theirs (`fitterInPage`): without
  * moving what the reader is looking at, and not while the page is moving.
  */
-function ContentUnavailable({ reservedHeight, onHeightChange }: Pick<MonacoDiffBodyProps, "reservedHeight" | "onHeightChange">) {
+function ContentUnavailable({
+  because,
+  reservedHeight,
+  onHeightChange,
+}: { because: keyof typeof NOT_AVAILABLE } & Pick<MonacoDiffBodyProps, "reservedHeight" | "onHeightChange">) {
   const noticeRef = useRef<HTMLDivElement | null>(null);
   // Whether it has come down to its own height: it takes over a place once.
   const fitted = useRef(false);
@@ -191,7 +204,7 @@ function ContentUnavailable({ reservedHeight, onHeightChange }: Pick<MonacoDiffB
 
   return (
     <div ref={noticeRef} className="px-4 py-3 text-sm text-text-secondary">
-      Content not available — file is binary or exceeds 5 MB.
+      Content not available — {NOT_AVAILABLE[because]}
     </div>
   );
 }
@@ -267,6 +280,9 @@ export function MonacoDiffBody({
   // such an effect can still be handed the disposed ones; a disposed editor
   // has no model and ignores what is asked of it.
   const [surface, setSurface] = useState<DiffSurface | null>(null);
+  // Monaco did not load. The notice stands until this body is mounted again
+  // (the card closed and opened, or back in range), which tries once more.
+  const [viewerFailed, setViewerFailed] = useState(false);
   const original = content.status === "ready" ? content.original : null;
   const modified = content.status === "ready" ? content.modified : null;
   const renderable = isRenderable(file.status, original, modified);
@@ -324,6 +340,10 @@ export function MonacoDiffBody({
         console.log(`[monaco:${file.path}] ready — ${surfaceKind}, viewMode=${viewMode}, layout=${layout}`);
       }
       setSurface(created);
+    }, (error: unknown) => {
+      // Only a failed load ends here: an error while mounting is not caught.
+      console.error("[monaco] the diff viewer failed to load", error);
+      if (!disposed) setViewerFailed(true);
     });
 
     return () => {
@@ -473,8 +493,11 @@ export function MonacoDiffBody({
       </div>
     );
   }
-  if (!renderable) {
-    return <ContentUnavailable reservedHeight={reservedInPage} onHeightChange={onHeightChange} />;
+  if (!renderable || viewerFailed) {
+    const because = viewerFailed
+      ? "viewerFailed"
+      : content.status === "unavailable" && content.fetchFailed ? "fetchFailed" : "noText";
+    return <ContentUnavailable because={because} reservedHeight={reservedInPage} onHeightChange={onHeightChange} />;
   }
 
   return (

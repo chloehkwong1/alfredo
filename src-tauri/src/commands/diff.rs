@@ -29,11 +29,12 @@ pub struct DiffFile {
     pub modified_content: Option<String>,
     /// Set when `original_content` was left out only for size: the side is
     /// text, over `MAX_FULL_FILE_BYTES` and at most `MAX_ON_DEMAND_FILE_BYTES`,
-    /// and `get_oversized_diff_content` returns it.
-    #[serde(default)]
+    /// and `get_oversized_diff_content` returns it. Left out of the payload
+    /// when `None`, which is nearly always.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub original_oversized: Option<OversizedSide>,
     /// As `original_oversized`, for `modified_content`.
-    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub modified_oversized: Option<OversizedSide>,
 }
 
@@ -1199,7 +1200,11 @@ pub async fn get_file_content(
 
 /// Full text of a side the diff list left out for size (see `OversizedSide`):
 /// the blob `blob_oid`, or with `None` the working-tree file at `file_path`.
-/// `None` for a binary side or one over `MAX_ON_DEMAND_FILE_BYTES`.
+/// `None` when there is no text to draw: a binary side, one over
+/// `MAX_ON_DEMAND_FILE_BYTES`, a working-tree file that is gone by now, or one
+/// that is a symlink leading out of the repo. An error is for a request that
+/// could never be answered (an absolute path, one with `..`), and for a
+/// failure the caller may try again after.
 #[tauri::command]
 pub async fn get_oversized_diff_content(
     repo_path: String,
@@ -1210,8 +1215,17 @@ pub async fn get_oversized_diff_content(
         validate_repo_relative_path(&file_path)?;
         let Some(blob_oid) = blob_oid else {
             // Canonical paths, so a symlink cannot lead out of the worktree.
-            validate_path_within_repo(&repo_path, &file_path)?;
-            let full_path = std::path::Path::new(&repo_path).join(&file_path);
+            let repo = std::path::Path::new(&repo_path)
+                .canonicalize()
+                .map_err(|e| AppError::Git(format!("failed to canonicalize repo path: {e}")))?;
+            // No canonical path: the file was deleted or moved after the
+            // diff list was made.
+            let Ok(full_path) = repo.join(&file_path).canonicalize() else {
+                return Ok(None);
+            };
+            if !full_path.starts_with(&repo) {
+                return Ok(None);
+            }
             return Ok(read_workdir_text(&full_path, MAX_ON_DEMAND_FILE_BYTES));
         };
         let repo = open_repo(&repo_path)?;
@@ -2685,9 +2699,69 @@ mod tests {
         std::fs::write(dir.path().join("outside.txt"), "secret\n").unwrap();
         std::os::unix::fs::symlink(dir.path().join("outside.txt"), repo_dir.join("link.txt")).unwrap();
 
-        let result =
+        let fetched =
             get_oversized_diff_content(repo_dir.to_str().unwrap().to_string(), None, "link.txt".to_string())
-                .await;
-        assert!(result.is_err(), "a symlink out of the repo must be refused");
+                .await
+                .unwrap();
+        assert!(fetched.is_none(), "a symlink out of the repo has no text to draw");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn oversized_content_follows_a_symlink_that_stays_in_the_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("real.txt"), "text\n").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("real.txt"), dir.path().join("link.txt")).unwrap();
+
+        let fetched =
+            get_oversized_diff_content(dir.path().to_str().unwrap().to_string(), None, "link.txt".to_string())
+                .await
+                .unwrap();
+        assert_eq!(fetched.as_deref(), Some("text\n"));
+    }
+
+    #[tokio::test]
+    async fn oversized_content_is_none_for_a_working_tree_file_that_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo_path = dir.path().to_str().unwrap().to_string();
+
+        let fetched = get_oversized_diff_content(repo_path.clone(), None, "deleted/en.json".to_string())
+            .await
+            .unwrap();
+        assert!(fetched.is_none(), "a missing file has no text to draw");
+
+        // The repo itself missing is not "no text": it is a failed request.
+        let no_repo =
+            get_oversized_diff_content(format!("{repo_path}/no-such-repo"), None, "en.json".to_string()).await;
+        assert!(no_repo.is_err());
+    }
+
+    #[test]
+    fn diff_file_payload_has_no_oversized_keys_unless_a_side_is_oversized() {
+        let mut file = DiffFile {
+            path: "a.txt".to_string(),
+            old_path: None,
+            status: "modified".to_string(),
+            additions: 1,
+            deletions: 1,
+            hunks: vec![],
+            truncated: false,
+            original_content: Some("a\n".to_string()),
+            modified_content: None,
+            original_oversized: None,
+            modified_oversized: None,
+        };
+        let listed = serde_json::to_value(&file).unwrap();
+        let keys: Vec<&str> = listed.as_object().unwrap().keys().map(String::as_str).collect();
+        assert!(!keys.contains(&"originalOversized"), "{keys:?}");
+        assert!(!keys.contains(&"modifiedOversized"), "{keys:?}");
+        // The fields that were there before the oversized ones still are, null or not.
+        assert!(keys.contains(&"originalContent") && keys.contains(&"modifiedContent"), "{keys:?}");
+        assert!(listed["modifiedContent"].is_null());
+
+        file.modified_oversized = Some(OversizedSide { blob_oid: None });
+        let oversized = serde_json::to_value(&file).unwrap();
+        assert!(oversized.get("originalOversized").is_none());
+        assert!(oversized["modifiedOversized"]["blobOid"].is_null());
     }
 }

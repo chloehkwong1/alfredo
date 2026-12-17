@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  afterFailedFetch,
+  canBecomeRenderable,
   canReleaseEditors,
   changedLinesEdit,
   estimatedDiffHeight,
+  FETCH_RETRY_MS,
   gitLineCount,
   isRenderable,
   modifiedLineForOriginal,
@@ -148,6 +151,7 @@ describe("sideSource", () => {
 describe("resolveDiffContent", () => {
   const listed = (text: string): SideSource => ({ kind: "listed", text });
   const onDemand = (version: string): SideSource => ({ kind: "on-demand", version, blobOid: version });
+  const onDisk = (version: string): SideSource => ({ kind: "on-demand", version, blobOid: null });
   const none: SideSource = { kind: "none" };
   const notFetched = { original: null, modified: null };
 
@@ -174,12 +178,51 @@ describe("resolveDiffContent", () => {
     expect(content).toEqual({ status: "ready", original: "big a\n", modified: "big b\n" });
   });
 
-  it("keeps the previous text while a side is fetched again", () => {
+  it("keeps a working-tree side's previous text while it is fetched again", () => {
+    // The same file, changing under the reader.
     const content = resolveDiffContent(
-      { original: onDemand("v1"), modified: onDemand("w2") },
-      { original: { version: "v1", text: "big a\n" }, modified: { version: "w1", text: "big b\n" } },
+      { original: onDemand("v1"), modified: onDisk("worktree:2") },
+      { original: { version: "v1", text: "big a\n" }, modified: { version: "worktree:1", text: "big b\n" } },
     );
     expect(content).toEqual({ status: "ready", original: "big a\n", modified: "big b\n" });
+  });
+
+  it("is loading while another blob is fetched, not showing the blob before", () => {
+    // Another commit: the text of the one before is another file's.
+    const content = resolveDiffContent(
+      { original: onDemand("v2"), modified: onDemand("w1") },
+      { original: { version: "v1", text: "big a\n" }, modified: { version: "w1", text: "big b\n" } },
+    );
+    expect(content).toEqual({ status: "loading" });
+  });
+
+  it("is loading when a working-tree side follows a blob, or a blob a working-tree side", () => {
+    const fromBlobToDisk = resolveDiffContent(
+      { original: listed("a\n"), modified: onDisk("worktree:1") },
+      { original: null, modified: { version: "w1", text: "big b\n" } },
+    );
+    expect(fromBlobToDisk).toEqual({ status: "loading" });
+    const fromDiskToBlob = resolveDiffContent(
+      { original: listed("a\n"), modified: onDemand("w1") },
+      { original: null, modified: { version: "worktree:1", text: "big b\n" } },
+    );
+    expect(fromDiskToBlob).toEqual({ status: "loading" });
+  });
+
+  it("is unavailable, and says the fetch failed, once a fetch has been given up on", () => {
+    const content = resolveDiffContent(
+      { original: onDemand("v1"), modified: listed("b\n") },
+      { original: { version: "v1", text: null, failed: true }, modified: null },
+    );
+    expect(content).toEqual({ status: "unavailable", fetchFailed: true });
+  });
+
+  it("does not say a fetch failed when it came back with nothing", () => {
+    const content = resolveDiffContent(
+      { original: onDemand("v1"), modified: listed("b\n") },
+      { original: { version: "v1", text: null }, modified: null },
+    );
+    expect(content).not.toHaveProperty("fetchFailed");
   });
 
   it("is unavailable when a fetch came back with nothing (binary or over 5 MB by then)", () => {
@@ -212,6 +255,40 @@ describe("resolveDiffContent", () => {
       { original: null, modified: { version: "w1", text: "big\n" } },
     );
     expect(content).toEqual({ status: "ready", original: null, modified: "big\n" });
+  });
+});
+
+describe("canBecomeRenderable", () => {
+  const listed: SideSource = { kind: "listed", text: "a\n" };
+  const onDemand: SideSource = { kind: "on-demand", version: "v1", blobOid: "v1" };
+  const none: SideSource = { kind: "none" };
+
+  it("is true for a changed file whose sides are each listed or fetchable", () => {
+    expect(canBecomeRenderable("modified", { original: listed, modified: onDemand })).toBe(true);
+    expect(canBecomeRenderable("renamed", { original: onDemand, modified: onDemand })).toBe(true);
+  });
+
+  it("is false for a changed file with a side that has neither text nor marker", () => {
+    // Whatever the fetch of the other side brings back, the file is not drawn.
+    expect(canBecomeRenderable("modified", { original: none, modified: onDemand })).toBe(false);
+    expect(canBecomeRenderable("modified", { original: onDemand, modified: none })).toBe(false);
+    expect(canBecomeRenderable("renamed", { original: none, modified: none })).toBe(false);
+  });
+
+  it("asks only for the one side an added or deleted file has", () => {
+    expect(canBecomeRenderable("added", { original: none, modified: onDemand })).toBe(true);
+    expect(canBecomeRenderable("added", { original: none, modified: none })).toBe(false);
+    expect(canBecomeRenderable("deleted", { original: onDemand, modified: none })).toBe(true);
+    expect(canBecomeRenderable("deleted", { original: none, modified: none })).toBe(false);
+  });
+});
+
+describe("afterFailedFetch", () => {
+  it("tries a failed fetch again, ten seconds later, up to five tries in all", () => {
+    expect(FETCH_RETRY_MS).toBe(10_000);
+    expect([1, 2, 3, 4].map(afterFailedFetch)).toEqual(["retry", "retry", "retry", "retry"]);
+    expect(afterFailedFetch(5)).toBe("give-up");
+    expect(afterFailedFetch(6)).toBe("give-up");
   });
 });
 

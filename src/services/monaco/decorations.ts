@@ -108,11 +108,16 @@ export function canReleaseEditors(use: EditorUse): boolean {
     && !use.zoneFields.some(holdsTypedText);
 }
 
-/** A file's text on both sides as the Monaco renderer gets it, or why it has none yet. */
+/**
+ * A file's text on both sides as the Monaco renderer gets it, or why it has
+ * none: not yet (`loading`), or not at all (`unavailable`). Unavailable is a
+ * side that is binary or over 5 MB, unless `fetchFailed` says that a side
+ * over 1 MB could not be fetched, after every try.
+ */
 export type DiffContent =
   | { status: "ready"; original: string | null; modified: string | null }
   | { status: "loading" }
-  | { status: "unavailable" };
+  | { status: "unavailable"; fetchFailed?: true };
 
 /**
  * Where one side of a file's text comes from: nowhere (the side does not
@@ -127,11 +132,40 @@ export type SideSource =
   | { kind: "on-demand"; version: string; blobOid: string | null };
 
 /** What a fetch of a side brought back, and for which version. `text` is null
- *  when there is nothing to draw: binary or over 5 MB by then, or the fetch failed. */
+ *  when there is nothing to draw: binary or over 5 MB by then, or, with
+ *  `failed`, every try at fetching it failed. */
 export interface FetchedSide {
   version: string;
   text: string | null;
+  failed?: true;
 }
+
+// A failed fetch of a side is tried again this long after, and given up on
+// after this many tries in all.
+export const FETCH_RETRY_MS = 10_000;
+const FETCH_TRIES = 5;
+
+/** What follows the `failures`th failed fetch in a row of one version of a side. */
+export function afterFailedFetch(failures: number): "retry" | "give-up" {
+  return failures < FETCH_TRIES ? "retry" : "give-up";
+}
+
+/**
+ * Whether a file could be drawn once its on-demand sides are fetched: every
+ * side that a file with its status is drawn from (`isRenderable`) has text on
+ * the list or a marker to fetch it by. If not, no fetch can change that, and
+ * none is made.
+ */
+export function canBecomeRenderable(
+  status: DiffFile["status"],
+  sources: { original: SideSource; modified: SideSource },
+): boolean {
+  const mayHaveText = (source: SideSource) => (source.kind === "none" ? null : "");
+  return isRenderable(status, mayHaveText(sources.original), mayHaveText(sources.modified));
+}
+
+// What starts the version of a working-tree side, and of no blob.
+const WORKING_TREE_VERSION = "worktree:";
 
 export function sideSource(file: DiffFile, side: "original" | "modified"): SideSource {
   const text = side === "original" ? file.originalContent : file.modifiedContent;
@@ -142,7 +176,7 @@ export function sideSource(file: DiffFile, side: "original" | "modified"): SideS
     return { kind: "on-demand", version: oversized.blobOid, blobOid: oversized.blobOid };
   }
   // The working-tree file has no blob, but its hunks change whenever it does.
-  return { kind: "on-demand", version: `worktree:${hunksHash(file.hunks)}`, blobOid: null };
+  return { kind: "on-demand", version: `${WORKING_TREE_VERSION}${hunksHash(file.hunks)}`, blobOid: null };
 }
 
 /**
@@ -174,23 +208,33 @@ function hunksHash(hunks: DiffFile["hunks"]): string {
   return hex(h2) + hex(h1);
 }
 
-type SideState = { status: "ready"; text: string | null } | { status: "loading" } | { status: "unavailable" };
+type SideState =
+  | { status: "ready"; text: string | null }
+  | { status: "loading" }
+  | { status: "unavailable"; fetchFailed: boolean };
 
 function sideState(source: SideSource, fetched: FetchedSide | null): SideState {
   if (source.kind === "none") return { status: "ready", text: null };
   if (source.kind === "listed") return { status: "ready", text: source.text };
   if (fetched?.version === source.version) {
-    return fetched.text == null ? { status: "unavailable" } : { status: "ready", text: fetched.text };
+    return fetched.text == null
+      ? { status: "unavailable", fetchFailed: fetched.failed === true }
+      : { status: "ready", text: fetched.text };
   }
-  // Fetching this version: the text of the one before stands in until it lands.
-  return fetched?.text != null ? { status: "ready", text: fetched.text } : { status: "loading" };
+  // Fetching this version. For the working-tree file the text of the version
+  // before stands in until it lands: it is the same file, changing under the
+  // reader. A blob's text never stands in for another's, nor for the
+  // working-tree file: that is another commit, or another view of the file.
+  const sameFileAsBefore = source.blobOid === null && fetched?.version.startsWith(WORKING_TREE_VERSION);
+  return sameFileAsBefore && fetched?.text != null ? { status: "ready", text: fetched.text } : { status: "loading" };
 }
 
 /**
  * The content to draw from where each side comes from and what has been
- * fetched so far. A side being fetched again keeps its previous text, so the
- * editor does not blank on a refresh. A side with nothing to draw makes the
- * whole file unavailable, even while the other side still loads.
+ * fetched so far. A working-tree side being fetched again keeps its previous
+ * text, so the editor does not blank each time the file is edited. A side
+ * with nothing to draw makes the whole file unavailable, even while the
+ * other side still loads.
  */
 export function resolveDiffContent(
   sources: { original: SideSource; modified: SideSource },
@@ -198,7 +242,11 @@ export function resolveDiffContent(
 ): DiffContent {
   const original = sideState(sources.original, fetched.original);
   const modified = sideState(sources.modified, fetched.modified);
-  if (original.status === "unavailable" || modified.status === "unavailable") return { status: "unavailable" };
+  if (original.status === "unavailable" || modified.status === "unavailable") {
+    const fetchFailed = (original.status === "unavailable" && original.fetchFailed)
+      || (modified.status === "unavailable" && modified.fetchFailed);
+    return fetchFailed ? { status: "unavailable", fetchFailed: true } : { status: "unavailable" };
+  }
   if (original.status === "loading" || modified.status === "loading") return { status: "loading" };
   return { status: "ready", original: original.text, modified: modified.text };
 }

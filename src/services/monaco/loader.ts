@@ -19,6 +19,11 @@ declare global {
   }
 }
 
+/**
+ * Monaco, loaded once and set up for the diff view. A load that fails (a
+ * chunk that cannot be fetched) rejects, and is forgotten: the next call
+ * tries again.
+ */
 export function loadMonaco(): Promise<MonacoNamespace> {
   if (monacoPromise) return monacoPromise;
 
@@ -45,7 +50,7 @@ export function loadMonaco(): Promise<MonacoNamespace> {
   };
 
   // The grammars load with Monaco, not with the app: they are no use without it.
-  monacoPromise = Promise.all([
+  const loading = Promise.all([
     import("monaco-editor"),
     import("./grammars"),
     // @ts-expect-error Monaco ships no types for its internal modules.
@@ -59,8 +64,12 @@ export function loadMonaco(): Promise<MonacoNamespace> {
     keepMonacoOnAppTheme(monaco.editor);
     return monaco;
   });
+  monacoPromise = loading;
+  loading.catch(() => {
+    if (monacoPromise === loading) monacoPromise = null;
+  });
 
-  return monacoPromise;
+  return loading;
 }
 
 /**

@@ -82,8 +82,13 @@ let warnedCannotUnfold = false;
  * the EditContext API. Unset leaves Monaco's default.
  */
 function editContextOverride(): boolean | undefined {
-  const value = window.localStorage.getItem("alfredo:monaco-edit-context");
-  return value === "1" ? true : value === "0" ? false : undefined;
+  try {
+    const value = window.localStorage.getItem("alfredo:monaco-edit-context");
+    return value === "1" ? true : value === "0" ? false : undefined;
+  } catch {
+    // storage unavailable: Monaco's default
+    return undefined;
+  }
 }
 
 /**
