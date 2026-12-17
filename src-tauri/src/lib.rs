@@ -242,6 +242,29 @@ fn log_open_files_periodically(app: tauri::AppHandle) {
     });
 }
 
+/// Test builds only. A test run keeps the app behind the user's windows, and
+/// WebKit stops drawing a page whose window is covered, so turn that off.
+/// These are private WebKit setters; they exist on macOS 26 (checked with
+/// `respondsToSelector:`). If a future WebKit drops one, the test fails to
+/// see the page draw; the app itself is unaffected.
+#[cfg(all(feature = "webdriver", target_os = "macos"))]
+fn keep_drawing_when_hidden(app: &tauri::App) {
+    use objc2::{msg_send, runtime::AnyObject};
+    use tauri::Manager;
+    let Some(window) = app.get_webview_window("main") else {
+        tracing::warn!("[webdriver] no main window; hidden-page drawing left on");
+        return;
+    };
+    let _ = window.with_webview(|webview| unsafe {
+        let view = webview.inner() as *mut AnyObject;
+        let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: false];
+        let config: *mut AnyObject = msg_send![view, configuration];
+        let prefs: *mut AnyObject = msg_send![config, preferences];
+        let _: () = msg_send![prefs, _setHiddenPageDOMTimerThrottlingEnabled: false];
+        let _: () = msg_send![prefs, _setPageVisibilityBasedProcessSuppressionEnabled: false];
+    });
+}
+
 pub fn run() {
     // Dock/Finder launches have no locale in the environment, and WKWebView
     // falls back to MacRoman as the default C-string encoding — which mojibakes
@@ -300,6 +323,8 @@ pub fn run() {
             // window never becomes the front app.
             #[cfg(all(feature = "webdriver", target_os = "macos"))]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            #[cfg(all(feature = "webdriver", target_os = "macos"))]
+            keep_drawing_when_hidden(app);
             crate::logging::init();
             #[cfg(unix)]
             match raise_open_file_limit() {
