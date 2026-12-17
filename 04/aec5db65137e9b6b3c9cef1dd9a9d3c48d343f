@@ -1,0 +1,36 @@
+src/lib/typingTarget.test.ts
+  s_1a8626c48e4dac::t_ccdd0996c3afa9 2,60-83
+  s_1a8626c48e4dac::t_8550f68b73bcbe 84
+src/lib/typingTarget.ts
+  s_1a8626c48e4dac::t_41c6dd5ca066c4 4-8,13-19,24-26,29
+  s_1a8626c48e4dac::t_fd9c16bffae502 9-12
+  s_1a8626c48e4dac::t_536218b85e0428 3
+src/services/monaco/keybindings.test.ts
+  s_1a8626c48e4dac::t_f5035cb3374bb8 58-85
+  s_1a8626c48e4dac::t_201cbd1cec1d51 2-18
+src/services/monaco/keybindings.ts
+  s_1a8626c48e4dac::t_c9a417acd52edb 1-30,38-48,59-60,65-124
+src/hooks/useFileNavigation.ts
+  s_1a8626c48e4dac::t_18e6f342f92aa5 73-74
+src/services/monaco/loader.ts
+  s_1a8626c48e4dac::t_131ba36d0d20c5 9,57
+src/components/sidebar/Sidebar.tsx
+  s_1a8626c48e4dac::t_b9fcf88266b6dd 34
+  s_1a8626c48e4dac::t_341a63982ed78b 444-449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "04aec5db65137e9b6b3c9cef1dd9a9d3c48d343f",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
