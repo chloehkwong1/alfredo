@@ -1,0 +1,22 @@
+src/components/changes/monaco/useSearchHighlights.ts
+  s_1a8626c48e4dac::t_ff5a18331d0dc6 180-182,193-196,202,208-225,230,240,243,258-259,266-267,269,273,284-288,292,300,306-312,382,385,390
+  s_1a8626c48e4dac::t_89bcd9cb111a19 5
+src/hooks/useDiffSearch.ts
+  s_1a8626c48e4dac::t_ff5a18331d0dc6 66-72,74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "85a5c280ae22ef444aa9bf7a4a271f179e3fba46",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
