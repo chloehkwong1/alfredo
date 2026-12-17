@@ -28,7 +28,7 @@ interface UseRepoDialogsReturn {
   setRemoveRepoPath: (path: string | null) => void;
   previousRepoConfig: AppConfig | null;
   handleRepoSelected: (path: string) => Promise<void>;
-  handleRepoConfigured: (result: { mode: RepoMode; selectedWorktreeIds?: string[] }) => Promise<void>;
+  handleRepoConfigured: (result: { mode: RepoMode; hasExistingWorktrees?: boolean }) => Promise<void>;
   handleRemoveRepo: () => Promise<void>;
 }
 
@@ -88,16 +88,16 @@ export function useRepoDialogs({
   }, [addRepo, repoColors, repos]);
 
   // When repo setup is configured
-  const handleRepoConfigured = useCallback(async (result: { mode: RepoMode; selectedWorktreeIds?: string[] }) => {
+  const handleRepoConfigured = useCallback(async (result: { mode: RepoMode; hasExistingWorktrees?: boolean }) => {
     if (!setupRepoPath) return;
     await updateRepoMode(setupRepoPath, result.mode);
     await switchRepo(setupRepoPath);
     setSetupDialogOpen(false);
-    if (result.mode === "worktree" && !result.selectedWorktreeIds) {
+    // A repo with existing worktrees shows them once useSessionRestore loads it;
+    // only an empty repo needs the create dialog.
+    if (result.mode === "worktree" && !result.hasExistingWorktrees) {
       setCreateDialogOpen(true);
     }
-    // If result has selectedWorktreeIds, worktrees will be loaded by useSessionRestore
-    // when the repo becomes active — no extra action needed here.
     setSetupRepoPath(null);
   }, [setupRepoPath, updateRepoMode, switchRepo]);
 

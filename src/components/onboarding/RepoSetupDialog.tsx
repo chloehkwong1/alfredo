@@ -49,7 +49,7 @@ interface RepoSetupDialogProps {
   onSetRepoDisplayName?: (repoPath: string, name: string | null) => void | Promise<void>;
   onSetRepoShortLabel?: (repoPath: string, label: string | null) => void | Promise<void>;
   onSetRepoColor?: (repoPath: string, color: string) => void | Promise<void>;
-  onConfigured: (result: { mode: RepoMode; selectedWorktreeIds?: string[] }) => void;
+  onConfigured: (result: { mode: RepoMode; hasExistingWorktrees?: boolean }) => void;
 }
 
 /** Derive parent directory from a path */
@@ -120,7 +120,6 @@ function RepoSetupDialog({
 
   // ── Worktree detection state ──────────────────────────────────
   const [detectedWorktrees, setDetectedWorktrees] = useState<Worktree[]>([]);
-  const [selectedWorktreeIds, setSelectedWorktreeIds] = useState<Set<string>>(new Set());
 
   // ── Existing github username (for "use existing" offer) ───────
   const [existingGithubUsername, setExistingGithubUsername] = useState<string | null>(null);
@@ -148,7 +147,6 @@ function RepoSetupDialog({
     setRunScript("");
     setArchiveScript("");
     setDetectedWorktrees([]);
-    setSelectedWorktreeIds(new Set());
     setExistingGithubUsername(null);
     setDisplayNameDraft(repoDisplayNames?.[repoPath] ?? "");
     setShortLabelDraft(repoShortLabels?.[repoPath] ?? "");
@@ -159,13 +157,9 @@ function RepoSetupDialog({
     listWorktrees(repoPath)
       .then((wts) => {
         setDetectedWorktrees(wts);
-        setSelectedWorktreeIds(new Set(wts.map((wt) => wt.id)));
         if (wts.length > 0) setMode("worktree");
       })
-      .catch(() => {
-        setDetectedWorktrees([]);
-        setSelectedWorktreeIds(new Set());
-      });
+      .catch(() => setDetectedWorktrees([]));
 
     // Check Linear OAuth status
     linearOAuthStatus()
@@ -260,25 +254,7 @@ function RepoSetupDialog({
     };
   }, [isOpen]);
 
-  // ── Worktree toggle helpers ───────────────────────────────────
   const hasDetectedWorktrees = detectedWorktrees.length > 0;
-
-  const toggleWorktree = useCallback((id: string) => {
-    setSelectedWorktreeIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  const toggleAllWorktrees = useCallback(() => {
-    if (selectedWorktreeIds.size === detectedWorktrees.length) {
-      setSelectedWorktreeIds(new Set());
-    } else {
-      setSelectedWorktreeIds(new Set(detectedWorktrees.map((wt) => wt.id)));
-    }
-  }, [selectedWorktreeIds.size, detectedWorktrees]);
 
   // ── GitHub auth ───────────────────────────────────────────────
   const startGithubAuth = useCallback(async () => {
@@ -385,11 +361,11 @@ function RepoSetupDialog({
     if (mode === "branch") {
       onConfigured({ mode: "branch" });
     } else if (hasDetectedWorktrees) {
-      onConfigured({ mode: "worktree", selectedWorktreeIds: Array.from(selectedWorktreeIds) });
+      onConfigured({ mode: "worktree", hasExistingWorktrees: true });
     } else {
       onConfigured({ mode: "worktree" });
     }
-  }, [repoPath, githubToken, mode, worktreeBasePathInput, setupScript, runScript, archiveScript, onConfigured, hasDetectedWorktrees, selectedWorktreeIds, displayNameDraft, shortLabelDraft, colorIdDraft, colorDirty, repoDisplayNames, repoShortLabels, onSetRepoDisplayName, onSetRepoShortLabel, onSetRepoColor]);
+  }, [repoPath, githubToken, mode, worktreeBasePathInput, setupScript, runScript, archiveScript, onConfigured, hasDetectedWorktrees, displayNameDraft, shortLabelDraft, colorIdDraft, colorDirty, repoDisplayNames, repoShortLabels, onSetRepoDisplayName, onSetRepoShortLabel, onSetRepoColor]);
 
   // ── Show "use existing" offer ─────────────────────────────────
   const showExistingGithubOffer =
@@ -455,7 +431,7 @@ function RepoSetupDialog({
             {mode === "worktree" && (
               hasDetectedWorktrees ? (
                 <div className="px-4 py-3.5 border border-accent-primary/20 bg-accent-primary/5 rounded-lg">
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center mb-3">
                     <div className="flex items-center gap-2">
                       <div className="h-[22px] w-[22px] rounded-md bg-accent-primary/15 flex items-center justify-center shrink-0">
                         <FolderOpen className="h-3 w-3 text-accent-primary" />
@@ -464,52 +440,24 @@ function RepoSetupDialog({
                         Found {detectedWorktrees.length} {detectedWorktrees.length === 1 ? "worktree" : "worktrees"}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      className="text-micro text-accent-primary hover:underline cursor-pointer"
-                      onClick={toggleAllWorktrees}
-                    >
-                      {selectedWorktreeIds.size === detectedWorktrees.length ? "Deselect all" : "Select all"}
-                    </button>
                   </div>
 
                   <div className="flex flex-col gap-1.5 max-h-[240px] overflow-y-auto">
-                    {detectedWorktrees.map((wt) => {
-                      const isSelected = selectedWorktreeIds.has(wt.id);
-                      return (
-                        <button
-                          key={wt.id}
-                          type="button"
-                          className={`flex items-center gap-2.5 px-2.5 py-2 rounded-md text-caption cursor-pointer transition-colors ${
-                            isSelected
-                              ? "bg-accent-primary/8 border border-accent-primary/25"
-                              : "bg-[rgba(255,255,255,0.02)] border border-border-default opacity-60"
-                          }`}
-                          onClick={() => toggleWorktree(wt.id)}
-                        >
-                          <div
-                            className={`h-[18px] w-[18px] rounded shrink-0 flex items-center justify-center ${
-                              isSelected
-                                ? "bg-accent-primary"
-                                : "border-[1.5px] border-text-quaternary"
-                            }`}
-                          >
-                            {isSelected && <Check className="h-3 w-3 text-white" />}
-                          </div>
-                          <span className={`font-medium ${isSelected ? "text-text-primary" : "text-text-secondary"}`}>
-                            {wt.branch}
-                          </span>
-                          <span className="ml-auto text-micro text-text-quaternary truncate max-w-[200px]">
-                            {tildePath(wt.path)}
-                          </span>
-                        </button>
-                      );
-                    })}
+                    {detectedWorktrees.map((wt) => (
+                      <div
+                        key={wt.id}
+                        className="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-caption bg-accent-primary/8 border border-accent-primary/25"
+                      >
+                        <span className="font-medium text-text-primary">{wt.branch}</span>
+                        <span className="ml-auto text-micro text-text-quaternary truncate max-w-[200px]">
+                          {tildePath(wt.path)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
 
                   <p className="text-micro text-text-quaternary mt-2.5">
-                    {selectedWorktreeIds.size} of {detectedWorktrees.length} selected{" "}
-                    &middot; Deselected worktrees stay on disk, just hidden from your board
+                    {detectedWorktrees.length === 1 ? "It will show" : "They will all show"} on your board. Nothing on disk changes.
                   </p>
                 </div>
               ) : (
