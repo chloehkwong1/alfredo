@@ -1,0 +1,25 @@
+src/services/monaco/diffSurface.ts
+  s_1a8626c48e4dac::t_8b09b5709de945 118-123,281-282
+  s_1a8626c48e4dac::t_1dfe4c54c37b54 117,124-131
+src/services/monaco/loader.ts
+  s_1a8626c48e4dac::t_f895fecf2e23b4 56,67-72,74-75,78-83,85
+  s_1a8626c48e4dac::t_1dfe4c54c37b54 76-77,86-92,95-101
+src/harness/diffHarness.tsx
+  s_1a8626c48e4dac::t_cbab6096013bcc 45-50,94-95,98,103-109,122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5413080ad235d70e0ca3f41a52ac56c90f7a18f8",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
