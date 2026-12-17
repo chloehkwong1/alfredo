@@ -71,7 +71,8 @@ export function useFileNavigation(displayFiles: DiffFile[], viewMode: string) {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       // ⌘N, ⇧⌘P, ⌘X, ⌘[ and ⌘] are other shortcuts, not file navigation.
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // ⌥ is let through: French and German Mac layouts type [ and ] with it.
+      if (e.metaKey || e.ctrlKey) return;
       if (isTypingTarget(e.target)) return;
 
       if (e.key === "Escape" && focusedFilePath) {
