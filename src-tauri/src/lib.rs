@@ -266,6 +266,8 @@ fn keep_drawing_when_hidden(app: &tauri::App) {
             let _: () = msg_send![ns_window, setIgnoresMouseEvents: true];
             let _: () = msg_send![ns_window, orderBack: std::ptr::null::<AnyObject>()];
         }
+    } else {
+        tracing::warn!("[webdriver] no NSWindow; the test window stays hidden and may not draw");
     }
     let _ = window.with_webview(|webview| unsafe {
         let view = webview.inner() as *mut AnyObject;
@@ -301,13 +303,15 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            use tauri::Manager;
             // Strict router: only act on a valid open-issue invocation. Anything
             // else (plain relaunch, updater relaunch) just focuses the window.
             if let Some(req) = commands::linear_launch::parse_open_issue(&argv) {
                 dispatch_open_issue(app, req, true);
             }
-            if let Some(win) = app.get_webview_window("main") {
+            // A test build's window is invisible and click-through: focusing it
+            // would take the user's keystrokes.
+            #[cfg(not(feature = "webdriver"))]
+            if let Some(win) = tauri::Manager::get_webview_window(app, "main") {
                 let _ = win.set_focus();
             }
         }))
@@ -337,6 +341,12 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             #[cfg(all(feature = "webdriver", target_os = "macos"))]
             keep_drawing_when_hidden(app);
+            // tauri.e2e.conf.json opens the window hidden; only macOS has the
+            // invisible-window setup, so other platforms show it as usual.
+            #[cfg(all(feature = "webdriver", not(target_os = "macos")))]
+            if let Some(win) = tauri::Manager::get_webview_window(app, "main") {
+                let _ = win.show();
+            }
             crate::logging::init();
             #[cfg(unix)]
             match raise_open_file_limit() {

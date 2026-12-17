@@ -125,18 +125,32 @@ const rssMb = (pids) => {
   const out = execFileSync("ps", ["-o", "rss=", "-p", pids.join(",")]).toString();
   return Math.round(out.trim().split(/\s+/).reduce((a, b) => a + Number(b || 0), 0) / 1024);
 };
+// Opens a file from the Changes panel's file list (rows carry the path as
+// `title`; a tab label with the same name does not). With `first`, the
+// Uncommitted entry of a file listed twice. Returns once the editors that
+// were open before the click are gone and a new one is on the page.
 async function openFile(browser, name, first = false) {
-  // Wait for the previous file's editor to go, so a check never reads it.
-  const old = await browser.execute(() => document.querySelector(".monaco-diff-editor, .monaco-editor")?.closest("[data-zone-key], div") ? 1 : 0);
-  await clickText(browser, name, 15_000, first);
+  await browser.execute(() => {
+    for (const ed of document.querySelectorAll(".monaco-diff-editor, .monaco-editor")) ed.setAttribute("data-e2e-old", "");
+  });
   await browser.waitUntil(
-    () => browser.execute((n) => {
-      const header = [...document.querySelectorAll("span, div")].find((e) => e.childElementCount === 0 && e.textContent.trim().endsWith(n) && e.closest("[class*=sticky], [class*=border-b]"));
-      return !!header && !!document.querySelector(".monaco-diff-editor, .monaco-editor");
-    }, name),
+    () => browser.execute((n, first) => {
+      const rows = [...document.querySelectorAll("span[title]")].filter((e) => (e.title === n || e.title.endsWith(`/${n}`)) && e.getClientRects().length);
+      const row = first ? rows[0] : rows.at(-1);
+      if (!row) return false;
+      const target = row.closest("button, [role=button]") ?? row;
+      setTimeout(() => target.click(), 0);
+      return true;
+    }, name, first),
+    { timeout: 15_000, interval: 300, timeoutMsg: `no file row for "${name}"` },
+  );
+  const opened = await browser.waitUntil(
+    () => browser.execute(() =>
+      !document.querySelector("[data-e2e-old]") && !!document.querySelector(".monaco-diff-editor, .monaco-editor")),
     { timeout: 20_000, interval: 300 },
-  ).catch(() => {});
-  return old;
+  ).then(() => true, () => false);
+  if (!opened) console.log(`WARN  ${name}: the previous editor stayed on the page`);
+  return opened;
 }
 // Wait until the open editor satisfies a check, then return its state.
 async function stateWhen(browser, predicate, timeout = 12_000) {
@@ -173,15 +187,6 @@ const beforePids = new Set(webContentPids());
 const session = await launchApp();
 const { browser, app } = session;
 await browser.setTimeout({ script: 60_000 });
-browser.overwriteCommand("execute", async (orig, fn, ...args) => {
-  const t0 = Date.now();
-  try {
-    return await orig(fn, ...args);
-  } catch (e) {
-    console.log("TRACE execute failed after", Date.now() - t0, "ms:", String(fn).replace(/\s+/g, " ").slice(0, 140));
-    throw e;
-  }
-});
 const ourPids = () => [String(app.pid), ...webContentPids().filter((p) => !beforePids.has(p))];
 
 try {
@@ -199,9 +204,13 @@ try {
   await openFile(browser, "limits.ts");
   let s = await waitFor(browser, () => (document.querySelectorAll(".monaco-diff-editor .line-insert").length >= 2 ? 1 : 0));
   s = await editorState(browser);
+  // The page scrolls if any ancestor of the editor can scroll.
   const pageScrolls = await browser.execute(() => {
-    const sc = document.querySelector("[data-changes-scroller]");
-    return sc ? sc.scrollHeight > sc.clientHeight + 2 : false;
+    for (let el = document.querySelector(".monaco-diff-editor")?.parentElement; el; el = el.parentElement) {
+      const o = getComputedStyle(el).overflowY;
+      if ((o === "auto" || o === "scroll") && el.scrollHeight > el.clientHeight + 2) return true;
+    }
+    return false;
   });
   pass(1, "single file fills the tab, own scrollbar", s && s.diff && s.height > s.win * 0.6 && !pageScrolls, s && `${s.height}px of ${s.win}px, page scrolls: ${pageScrolls}`);
   await browser.saveScreenshot(`${SHOTS}parity-01-fill.png`);
@@ -352,6 +361,7 @@ try {
   const far = await browser.execute(async () => {
     await new Promise((r) => setTimeout(r, 1500));
     const sc = document.querySelector("[data-changes-scroller]");
+    if (!sc) return null;
     const view = sc.getBoundingClientRect();
     let farCards = 0;
     let farWithEditor = 0;
@@ -365,18 +375,20 @@ try {
     }
     return { farCards, farWithEditor };
   });
-  pass("11b", "cards far out of view (> 2000 px) hold no editor", far.farCards > 0 && far.farWithEditor === 0, `${far.farWithEditor} of ${far.farCards} far cards still hold an editor`);
+  pass("11b", "cards far out of view (> 2000 px) hold no editor", !!far && far.farCards > 0 && far.farWithEditor === 0, far ? `${far.farWithEditor} of ${far.farCards} far cards still hold an editor` : "no page of cards");
   const steady = await browser.execute(async () => {
     const sc = document.querySelector("[data-changes-scroller]");
+    if (!sc) return null;
     sc.scrollTop = Math.floor(sc.scrollHeight / 2);
     await new Promise((r) => setTimeout(r, 1500));
     const card = [...sc.children].find((c) => c.getBoundingClientRect().bottom > sc.getBoundingClientRect().top + 50);
+    if (!card) return null;
     const t0 = card.getBoundingClientRect().top;
     sc.scrollTop -= 300;
     await new Promise((r) => setTimeout(r, 1500));
     return { moved: Math.round(card.getBoundingClientRect().top - t0) };
   });
-  pass(12, "scrolling up 300 px moves the page exactly 300 px (no jumps)", Math.abs(steady.moved - 300) <= 2, `moved ${steady.moved} px`);
+  pass(12, "scrolling up 300 px moves the page exactly 300 px (no jumps)", !!steady && Math.abs(steady.moved - 300) <= 2, steady ? `moved ${steady.moved} px` : "no page of cards");
 
   await key(browser, "f", { metaKey: true });
   const search = await browser.$('//input[contains(@placeholder,"Search in diffs")]').waitForExist({ timeout: 4000 }).then(() => true, () => false);
@@ -401,7 +413,7 @@ try {
   await clickText(browser, "Close all changes").catch(() => {});
   await browser.pause(60_000);
   const memAfter = rssMb(ourPids());
-  record(15, "memory a minute after closing the diff tabs (app + its WebKit processes)", "INFO", `${memBefore} MB while open → ${memAfter} MB after close`);
+  record(15, "memory a minute after closing the diff tabs (app + every WebKit page process started during the run)", "INFO", `${memBefore} MB while open → ${memAfter} MB after close`);
 
   // 17 — untracked 3 MB file (working tree, on-demand fetch). Runs last:
   // leaving this file froze the page in every run so far.
@@ -425,7 +437,8 @@ try {
       alive = await browser.execute(() => true).then(() => true, () => false);
       if (!alive) await browser.pause(1000);
     }
-    pass("17b", "leaving the 3 MB file for added.ts: the page stays responsive", alive, alive ? `${Math.round((Date.now() - t0) / 1000)} s` : "page frozen for 90 s");
+    const s17b = Math.round((Date.now() - t0) / 1000);
+    pass("17b", "leaving the 3 MB file for added.ts: the page answers within 5 s", alive && s17b <= 5, alive ? `${s17b} s` : "page frozen for 90 s");
     await openFile(browser, "untracked_big.txt");
     await browser.pause(3000);
     await clickText(browser, "limits.ts").catch(() => {});
@@ -435,7 +448,8 @@ try {
       alive2 = await browser.execute(() => true).then(() => true, () => false);
       if (!alive2) await browser.pause(1000);
     }
-    pass("17c", "leaving the 3 MB file for the Committed limits.ts: the page stays responsive", alive2, alive2 ? `${Math.round((Date.now() - t1) / 1000)} s` : "page frozen for 90 s");
+    const s17c = Math.round((Date.now() - t1) / 1000);
+    pass("17c", "leaving the 3 MB file for the Committed limits.ts: the page answers within 5 s", alive2 && s17c <= 5, alive2 ? `${s17c} s` : "page frozen for 90 s");
   }
   skip(5, "⌘C copies a code selection", "uses the system clipboard; left for you");
   skip(7, "split view old-side comment / inline above the block", "checked in the Chrome harness; synthetic hover on the left gutter not attempted here");
