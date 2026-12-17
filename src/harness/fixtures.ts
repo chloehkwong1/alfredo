@@ -233,8 +233,8 @@ function sourceLines(path: string, eol = "\n"): string[] {
 
 /**
  * Changes for a generated source file: a one-line change, an added block and
- * (for odd `variant`s) a deleted block. `variant` moves them around so forty
- * files do not all look alike.
+ * (for odd `variant`s) a deleted block. `variant` moves them around so the
+ * files of the `commit` scenario do not all look alike.
  */
 function sourceEdits(path: string, variant: number, eol = "\n"): FixtureEdit[] {
   const shape = sourceShapeFor(path);
@@ -717,7 +717,7 @@ function reindentedFile(): FixtureFile {
 function shapesScenario(): Scenario {
   return branchOf("One file of every awkward shape", [
     addedFile("shapes/added.ts", sourceLines("shapes/added.ts")),
-    // Three imports and five functions.
+    // Two imports and five functions.
     deletedFile("shapes/removed.ts", sourceLines("shapes/removed.ts").slice(0, 28)),
     noTrailingNewlineFile(),
     modifiedSourceFile("shapes/crlf.js", 1, "\r\n"),

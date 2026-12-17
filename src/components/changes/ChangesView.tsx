@@ -449,7 +449,8 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
   // F7 / Shift+F7 go to the next / previous change. On window and gated by
   // activePaneId, like the search keys in useDiffSearch: the key works with
   // focus in the editor or anywhere else, but only for the active pane.
-  // Monaco's own F7 commands are unbound in the loader, so the key gets here.
+  // Monaco's own F7 commands are unbound (`keepOnlyReadingKeys`), so the key
+  // gets here.
   // With no changes to step through the key is left alone.
   useEffect(() => {
     if (!changeNavigator) return;
@@ -527,8 +528,7 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
             />
           )}
           {/* Marked while it is what scrolls the cards up and down: the Monaco
-              renderer finds it by the mark to bring a search match into view
-              (`useSearchHighlights`). */}
+              renderer finds the page of cards by the mark (`PAGE_OF_CARDS`). */}
           <div
             {...{ [PAGE_OF_CARDS_ATTRIBUTE]: monacoFills ? undefined : "" }}
             className={monacoFills

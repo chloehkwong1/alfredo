@@ -231,8 +231,8 @@ export function mountDiffEditor(
     // maxComputationTime is 5s, maxFileSize is 50MB) and falls back to
     // "no diff" — which leaves hideUnchangedRegions with nothing to
     // collapse, so a 16k-line file with 18 changes renders in full.
-    // 0 disables each limit. Trade-off: a pathological diff can block
-    // the renderer thread; acceptable for now.
+    // 0 disables each limit. Trade-off: a pathological diff keeps the
+    // editor worker busy, and the file undiffed, for as long as it takes.
     maxComputationTime: 0,
     maxFileSize: 0,
   });
@@ -258,8 +258,9 @@ export function mountDiffEditor(
     },
     revealLine(side, lineNumber) {
       // A fold hides the same unchanged lines on both sides, so an old-side
-      // line is shown by showing the new-side line it is. Monaco's method for
-      // the old side (`showOriginalLine`) miscounts in 0.57: for a line near
+      // line is shown by showing the new-side line it is. Monaco's way in from
+      // the old side (`ensureOriginalLineIsVisible`, which calls
+      // `UnchangedRegion.showOriginalLine`) miscounts in 0.57: for a line near
       // the middle of a fold it opens too few lines to reach it.
       const modifiedLine = side === "modified"
         ? lineNumber

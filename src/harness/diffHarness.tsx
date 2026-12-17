@@ -88,8 +88,9 @@ const backend = installMockBackend(scenario, (comments) => {
   setPrDetail(HARNESS_WORKTREE_ID, { ...prDetail[HARNESS_WORKTREE_ID], comments });
 });
 
-// The app's own loader brings Monaco in on demand, and the legacy renderer is
-// checked for never doing so, so the harness must not import it up front. The
+// The app's own loader brings Monaco in on demand, and `counts()` is how a
+// check sees that the legacy renderer never does, so the harness must not
+// import it up front. The
 // loader announces itself by setting `window.MonacoEnvironment`; pick up the
 // same module instance then, for `counts()`, and count the workers Monaco asks
 // the loader for from then on.

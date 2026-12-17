@@ -608,8 +608,8 @@ export function getFileContent(
 }
 
 /** Full text of a diff side left off the diff list for size: the blob
- *  `blobOid`, or the working-tree file when it is null. Null for binary or
- *  over 5 MB. */
+ *  `blobOid`, or the working-tree file when it is null. Null when there is no
+ *  text to draw: binary, over 5 MB, or a working-tree file that is gone. */
 export function getOversizedDiffContent(
   repoPath: string,
   blobOid: string | null,

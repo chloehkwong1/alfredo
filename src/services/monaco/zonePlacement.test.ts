@@ -219,8 +219,9 @@ describe("placeLineItems in an added file", () => {
 });
 
 describe("zoneOrdinal", () => {
-  // Monaco gives its own zones after a line (the block of deleted lines among
-  // them) ordinal 10000, and draws the zones after one line lowest ordinal first.
+  // Monaco's own zones after a line (the block of deleted lines among them)
+  // set no ordinal and sort at the default, 10000; Monaco draws the zones
+  // after one line lowest ordinal first.
   const MONACO_ZONE_ORDINAL = 10000;
   const ordinalsOf = (...keys: string[]) => placeInDiff("inline", ...keys).map(zoneOrdinal);
 

@@ -17,7 +17,8 @@ const NEVER_DRAWABLE: DiffContent = { status: "unavailable" };
 
 /**
  * The last text fetched for one side over 1 MB. Fetches once per version, so
- * the 3 s list refresh never carries it, and nothing while `source` is null.
+ * the list's polling (`useChangesData`) never carries it, and nothing while
+ * `source` is null.
  * A result that comes back after a newer one is dropped.
  *
  * A fetch that fails is tried again on a timer of its own, ten seconds later

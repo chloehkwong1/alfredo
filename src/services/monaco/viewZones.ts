@@ -5,8 +5,8 @@ export interface ViewZoneRequest {
   key: string;
   /** The line the zone goes under; 0 puts it before the first line. */
   afterLineNumber: number;
-  /** Its place among the zones after the same line, lowest first. Monaco's
-   *  own zones in a diff editor have 10000, which is also the default. */
+  /** Its place among the zones after the same line, lowest first. Unset, a
+   *  zone sorts at 10000, as Monaco's own zones in a diff editor do. */
   ordinal?: number;
 }
 

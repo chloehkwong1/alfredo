@@ -101,9 +101,10 @@ export function placeLineItems<T>(
   return placed.map(({ group }) => group);
 }
 
-// Monaco gives each of its own zones in a diff editor ordinal 10000: the
-// block of deleted lines in inline view, the filler that keeps the two sides
-// level, the "hidden lines" bar. It draws the zones after one line lowest
+// Monaco's own zones in a diff editor (the block of deleted lines in inline
+// view, the filler that keeps the two sides level, the "hidden lines" bar)
+// set no ordinal, so they sort at the default, 10000 (`_getZoneOrdinal`,
+// `viewParts/viewZones/viewZones.js`). Monaco draws the zones after one line lowest
 // ordinal first, and takes its own out and puts them back whenever the diff
 // or a zone changes, so a zone with the same ordinal would end up above them
 // one time and below them the next.

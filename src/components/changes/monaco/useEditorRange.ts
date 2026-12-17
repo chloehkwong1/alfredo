@@ -99,7 +99,7 @@ export function useEditorRange(
 
   // Track whether this card has ever been in/near the viewport.
   // Off-screen cards skip rendering their diff body even when expanded,
-  // so "Expand all" doesn't mount all 42 cards at once.
+  // so "Expand all" does not mount every card at once.
   const [hasBeenVisible, setHasBeenVisible] = useState(false);
 
   useEffect(() => {
