@@ -15,7 +15,7 @@ export interface ViewZoneRequest {
 // content's own height can only be read from an element inside. Both are
 // styled in `globals.css`.
 const ZONE_FRAME_CLASS = "alfredo-monaco-zone-frame";
-const ZONE_CLASS = "alfredo-monaco-zone";
+export const ZONE_CLASS = "alfredo-monaco-zone";
 
 // A zone's height until its content has been measured: about one short
 // comment. Monaco draws no zone that is off screen, so in an editor that

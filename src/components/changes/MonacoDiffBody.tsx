@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { editor } from "monaco-editor";
 import type { Annotation, DiffFile, DiffSide, PrComment } from "../../types";
 import type { DiffContent } from "../../hooks/useDiffContent";
 import { loadMonaco } from "../../services/monaco/loader";
 import { isRenderable, surfaceKindFor } from "../../services/monaco/decorations";
 import {
+  afterFirstDiff,
   mountDiffEditor,
   mountOneSidedEditor,
   showText,
@@ -70,10 +71,78 @@ export interface MonacoDiffBodyProps {
   /** Holds the active match that has been brought into view. The card owns
    *  it, so that it outlives these editors (`useSearchHighlights`). */
   answeredSearchMatch: React.MutableRefObject<string | null>;
+  /** The stacked layout: how tall the card kept this place while it had no
+   *  editors, in pixels. The place stays that tall until the editors' own
+   *  height is known, so the cards under it do not move twice. */
+  reservedHeight?: number;
+  /** The stacked layout: told how tall what is drawn here is, in pixels, each
+   *  time that is worked out. */
+  onHeightChange?: (height: number) => void;
 }
 
 // What ends a line in a Monaco model.
 const LINE_BREAK = /\r\n|\r|\n/;
+
+/** What scrolls a page of cards up and down; `ChangesView` marks it. */
+export const PAGE_OF_CARDS = "[data-changes-scroller]";
+
+/** Whether all of an element is above what the page of cards shows. */
+function isAbovePageView(element: HTMLElement, page: HTMLElement): boolean {
+  return element.getBoundingClientRect().bottom <= page.getBoundingClientRect().top + page.clientTop;
+}
+
+/**
+ * Makes an element of a page of cards `height` pixels tall. When all of it is
+ * above what the page shows, the page scrolls by as much as the element grew
+ * or shrank, so that what the reader is looking at stays where it is. The
+ * app's webview (WebKit) does not do that itself. A browser that does
+ * (Chrome) has done so by the time the element's place is read again, and is
+ * left nothing to add.
+ *
+ * `page` is what scrolls the cards, `null` when nothing does.
+ */
+function resizeInPage(element: HTMLElement, page: HTMLElement | null, height: number): void {
+  const next = `${height}px`;
+  if (element.style.height === next) return;
+  if (!page || !isAbovePageView(element, page)) {
+    element.style.height = next;
+    return;
+  }
+  const bottomBefore = element.getBoundingClientRect().bottom;
+  element.style.height = next;
+  const moved = Math.round(element.getBoundingClientRect().bottom - bottomBefore);
+  if (moved !== 0) page.scrollTop += moved;
+}
+
+/**
+ * What stands in for a file that cannot be drawn. In the stacked layout it
+ * takes over a place the card kept `reservedHeight` tall, and gives up what
+ * it does not need of it without moving the page (`resizeInPage`).
+ */
+function ContentUnavailable({ reservedHeight, onHeightChange }: Pick<MonacoDiffBodyProps, "reservedHeight" | "onHeightChange">) {
+  const noticeRef = useRef<HTMLDivElement | null>(null);
+  // Once for each time it is put on the page, also where React runs effects twice.
+  const tookItsPlace = useRef(false);
+  useLayoutEffect(() => {
+    const notice = noticeRef.current;
+    if (!notice || tookItsPlace.current) return;
+    tookItsPlace.current = true;
+    const height = notice.offsetHeight;
+    if (reservedHeight !== undefined && reservedHeight !== height) {
+      notice.style.height = `${reservedHeight}px`;
+      resizeInPage(notice, notice.closest<HTMLElement>(PAGE_OF_CARDS), height);
+      // As tall as its text again, should that come to wrap differently.
+      notice.style.height = "";
+    }
+    onHeightChange?.(height);
+  }, [reservedHeight, onHeightChange]);
+
+  return (
+    <div ref={noticeRef} className="px-4 py-3 text-sm text-text-secondary">
+      Content not available — file is binary or exceeds 5 MB.
+    </div>
+  );
+}
 
 function debugEnabled(): boolean {
   return typeof window !== "undefined"
@@ -135,6 +204,8 @@ export function MonacoDiffBody({
   searchQuery = "",
   activeSearchMatch = null,
   answeredSearchMatch,
+  reservedHeight,
+  onHeightChange,
 }: MonacoDiffBodyProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The mounted editors: `null` until Monaco has loaded, and again once they
@@ -150,10 +221,20 @@ export function MonacoDiffBody({
 
   // Monaco loads asynchronously, so the editors mount with whatever the props
   // are by then, not what they were when the mount started.
-  const latestRef = useRef({ original, modified, viewMode, showFullFile });
+  const latestRef = useRef({ original, modified, viewMode, showFullFile, onHeightChange });
   useEffect(() => {
-    latestRef.current = { original, modified, viewMode, showFullFile };
+    latestRef.current = { original, modified, viewMode, showFullFile, onHeightChange };
   });
+
+  // The stacked layout: the editors' element starts as tall as the place the
+  // card kept for them, before it is first drawn, and stays so until their
+  // own height is known (below). Once it has a height that height is the
+  // editors' business.
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host || layout !== "stacked" || reservedHeight === undefined || host.style.height !== "") return;
+    host.style.height = `${reservedHeight}px`;
+  }, [renderable, layout, reservedHeight]);
 
   // Mount the editors once per file and layout.
   useEffect(() => {
@@ -184,13 +265,64 @@ export function MonacoDiffBody({
 
       if (layout === "stacked") {
         // The host is as tall as the text, so the page scrolls, not the editor.
+        const page = host.closest<HTMLElement>(PAGE_OF_CARDS);
+        // A new height for a host above what the page shows scrolls the page
+        // to keep that in place (`resizeInPage`), and in WebKit scrolling the
+        // page from here ends a smooth scroll that is under way short of
+        // where it was going. So such a fit is put off, a frame at a time,
+        // until the page is where it was a frame before. `pageSeenAt` is
+        // where the page was when the fit was last put off, `putOffFit` the
+        // frame it is put off to.
+        let pageSeenAt: number | null = null;
+        let putOffFit = 0;
+        const fitNow = () => {
+          putOffFit = 0;
+          const height = Math.max(...editors.map((side) => side.getContentHeight()));
+          if (page && host.style.height !== `${height}px`) {
+            const pageAt = page.scrollTop;
+            if (pageSeenAt === null ? isAbovePageView(host, page) : pageSeenAt !== pageAt) {
+              pageSeenAt = pageAt;
+              putOffFit = requestAnimationFrame(fitNow);
+              return;
+            }
+          }
+          pageSeenAt = null;
+          resizeInPage(host, page, height);
+          latestRef.current.onHeightChange?.(height);
+        };
+        // A fit that is put off takes the height there is when its frame comes.
         const fitHostToContent = () => {
-          host.style.height = `${Math.max(...editors.map((side) => side.getContentHeight()))}px`;
+          if (putOffFit === 0) fitNow();
+        };
+        // Not before Monaco has worked out the diff and folded the unchanged
+        // lines away, which it does a moment after it is given the text.
+        // Until then the text is the whole file: as tall as that, the host
+        // would push every card under it out of range and let them back in a
+        // moment later, each to mount its editors again, and Monaco would lay
+        // out every line of the file at once. On the next frame, as the folds
+        // are not in yet when Monaco says the diff is.
+        let fits = false;
+        let frame = 0;
+        const startFitting = () => {
+          fits = true;
+          fitHostToContent();
         };
         for (const side of editors) {
-          disposables.push(side.onDidContentSizeChange(fitHostToContent));
+          disposables.push(side.onDidContentSizeChange(() => {
+            if (fits) fitHostToContent();
+          }));
         }
-        fitHostToContent();
+        const stopWaiting = afterFirstDiff(created, () => {
+          if (created.diffEditor) frame = requestAnimationFrame(startFitting);
+          else startFitting();
+        });
+        disposables.push({
+          dispose() {
+            stopWaiting();
+            cancelAnimationFrame(frame);
+            cancelAnimationFrame(putOffFit);
+          },
+        });
       } else {
         // The host is as tall as the element around it. A height left on it
         // by the stacked layout would hold it at the text's height instead.
@@ -291,15 +423,16 @@ export function MonacoDiffBody({
     answeredSearchMatch,
   });
 
+  const reservedInPage = layout === "stacked" ? reservedHeight : undefined;
   if (content.status === "loading") {
-    return <div className="px-4 py-3 text-sm text-text-secondary">Loading file…</div>;
-  }
-  if (!renderable) {
     return (
-      <div className="px-4 py-3 text-sm text-text-secondary">
-        Content not available — file is binary or exceeds 5 MB.
+      <div className="px-4 py-3 text-sm text-text-secondary" style={{ minHeight: reservedInPage }}>
+        Loading file…
       </div>
     );
+  }
+  if (!renderable) {
+    return <ContentUnavailable reservedHeight={reservedInPage} onHeightChange={onHeightChange} />;
   }
 
   return (

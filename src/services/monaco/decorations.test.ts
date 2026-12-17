@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
+  canReleaseEditors,
   changedLinesEdit,
+  estimatedDiffHeight,
   isRenderable,
   modifiedLineForOriginal,
   resolveDiffContent,
@@ -328,6 +330,60 @@ describe("modifiedLineForOriginal", () => {
     const both = changes([5, 0, 6, 7], [20, 22, 22, 22]);
     expect(modifiedLineForOriginal(both, 10)).toBe(12);
     expect(modifiedLineForOriginal(both, 23)).toBe(23);
+  });
+});
+
+describe("estimatedDiffHeight", () => {
+  const hunk = (lineCount: number): DiffFile["hunks"][number] => ({
+    header: "@@",
+    oldStart: 1,
+    newStart: 1,
+    lines: Array.from({ length: lineCount }, () => ({
+      lineType: "context" as const,
+      content: " a",
+      oldLineNumber: 1,
+      newLineNumber: 1,
+    })),
+  });
+
+  it("gives each hunk line a row of 20px, and each hunk two more for the folds around it", () => {
+    expect(estimatedDiffHeight({ hunks: [hunk(10)] })).toBe((10 + 2) * 20);
+    expect(estimatedDiffHeight({ hunks: [hunk(5), hunk(7)] })).toBe((5 + 7 + 2 * 2) * 20);
+  });
+
+  it("keeps two rows for a file with no hunks (binary, or only renamed)", () => {
+    expect(estimatedDiffHeight({ hunks: [] })).toBe(40);
+  });
+
+  it("stops at 200 rows however long the diff is", () => {
+    expect(estimatedDiffHeight({ hunks: [hunk(197)] })).toBe(199 * 20);
+    expect(estimatedDiffHeight({ hunks: [hunk(198)] })).toBe(4000);
+    expect(estimatedDiffHeight({ hunks: [hunk(16000)] })).toBe(4000);
+    expect(estimatedDiffHeight({ hunks: Array.from({ length: 500 }, () => hunk(3)) })).toBe(4000);
+  });
+});
+
+describe("canReleaseEditors", () => {
+  const idle = { focusInCard: false, zoneFieldValues: [], writingComment: false };
+
+  it("lets go of editors nothing is being done in", () => {
+    expect(canReleaseEditors(idle)).toBe(true);
+  });
+
+  it("keeps the editors of the card the focus is in", () => {
+    expect(canReleaseEditors({ ...idle, focusInCard: true })).toBe(false);
+  });
+
+  it("keeps editors with text typed under one of their lines", () => {
+    expect(canReleaseEditors({ ...idle, zoneFieldValues: ["", "a reply half written"] })).toBe(false);
+  });
+
+  it("lets go of editors whose fields are all empty", () => {
+    expect(canReleaseEditors({ ...idle, zoneFieldValues: ["", ""] })).toBe(true);
+  });
+
+  it("keeps the editors of the file a new comment is being written on", () => {
+    expect(canReleaseEditors({ ...idle, writingComment: true })).toBe(false);
   });
 });
 

@@ -30,6 +30,59 @@ export function surfaceKindFor(status: DiffFile["status"]): SurfaceKind {
   return "diff";
 }
 
+// A row is as tall as a line of the editors (`diffSurface.ts`, `lineHeight`).
+const ROW_HEIGHT_PX = 20;
+// Monaco draws a bar 24px tall where it folds unchanged lines away
+// (`hideUnchangedRegionsFeature.js`): one above most hunks, and one under the
+// last. Two rows a hunk leaves room for them.
+const FOLD_ROWS_PER_HUNK = 2;
+// A file with no hunks still draws something: one fold bar, or a notice.
+const FEWEST_ROWS = 2;
+const MOST_ROWS = 200;
+
+/**
+ * About how tall a file's diff is drawn, in pixels, worked out from its
+ * hunks alone: what a card in a page of cards keeps free for editors that
+ * have not been there yet, so that the cards under it start out about where
+ * they will be. A row for each hunk line and room for the folds around each
+ * hunk; no more than 4,000px, however long the diff.
+ *
+ * Split view puts a removed line beside the added line that replaced it, and
+ * inline view wraps long lines, so the real height can be well off either way.
+ */
+export function estimatedDiffHeight(file: Pick<DiffFile, "hunks">): number {
+  let rows = 0;
+  for (const hunk of file.hunks) {
+    rows += hunk.lines.length + FOLD_ROWS_PER_HUNK;
+    if (rows >= MOST_ROWS) break;
+  }
+  return Math.min(MOST_ROWS, Math.max(FEWEST_ROWS, rows)) * ROW_HEIGHT_PX;
+}
+
+/** What a reader has going in a card that its editors going away would end. */
+export interface EditorUse {
+  /** The focus is in the card: in its code, or in something under one of its
+   *  lines. */
+  focusInCard: boolean;
+  /** What each text field under the card's lines holds: a comment being
+   *  edited, a reply being written. */
+  zoneFieldValues: readonly string[];
+  /** The box for a new comment on one of the file's lines is open. */
+  writingComment: boolean;
+}
+
+/**
+ * Whether a card's editors can go while the card is far from what the page
+ * shows. They take what is drawn under their lines with them, and the focus
+ * if it is there, so they stay while either would be lost. The folds a reader
+ * opened and the selection are lost with them, and that is accepted.
+ */
+export function canReleaseEditors(use: EditorUse): boolean {
+  return !use.focusInCard
+    && !use.writingComment
+    && use.zoneFieldValues.every((value) => value === "");
+}
+
 /** A file's text on both sides as the Monaco renderer gets it, or why it has none yet. */
 export type DiffContent =
   | { status: "ready"; original: string | null; modified: string | null }
