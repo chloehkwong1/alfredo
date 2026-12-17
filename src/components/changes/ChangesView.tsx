@@ -12,7 +12,7 @@ import { useFileNavigation } from "../../hooks/useFileNavigation";
 import { useDiffSearch } from "../../hooks/useDiffSearch";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useLayoutStore } from "../../stores/layoutStore";
-import { useMonacoDiffEnabled } from "../../services/monaco/renderer";
+import { PAGE_OF_CARDS_ATTRIBUTE, useMonacoDiffEnabled } from "../../services/monaco/renderer";
 import type { DiffLayout } from "../../services/monaco/renderer";
 
 import { sendPrCommentToClaude } from "../../services/sendPrCommentToClaude";
@@ -521,7 +521,7 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
               renderer finds it by the mark to bring a search match into view
               (`useSearchHighlights`). */}
           <div
-            data-changes-scroller={monacoFills ? undefined : ""}
+            {...{ [PAGE_OF_CARDS_ATTRIBUTE]: monacoFills ? undefined : "" }}
             className={monacoFills
               ? "flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
               : "flex-1 overflow-y-auto min-w-0"}

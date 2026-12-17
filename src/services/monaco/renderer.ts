@@ -9,6 +9,15 @@ export const MONACO_DIFF_DEFAULTS: Record<DiffLayout, boolean> = {
   stacked: false,
 };
 
+/**
+ * Marks the element that scrolls a page of cards up and down (the stacked
+ * layout, and every view of the legacy renderer). `ChangesView` sets it; the
+ * Monaco renderer finds the page by it.
+ */
+export const PAGE_OF_CARDS_ATTRIBUTE = "data-changes-scroller";
+/** Selects the element that scrolls a page of cards. */
+export const PAGE_OF_CARDS = `[${PAGE_OF_CARDS_ATTRIBUTE}]`;
+
 const STORAGE_KEY = "alfredo:monaco";
 const CHANGE_EVENT = "alfredo-diff-renderer-changed";
 

@@ -59,28 +59,53 @@ export function estimatedDiffHeight(file: Pick<DiffFile, "hunks">): number {
   return Math.min(MOST_ROWS, Math.max(FEWEST_ROWS, rows)) * ROW_HEIGHT_PX;
 }
 
+/** Something under a line of a card's editors that a reader might type in. */
+export interface ZoneField {
+  /** `editable` is any element with `contenteditable` on. */
+  kind: "textarea" | "input" | "editable";
+  /** An `input`'s type as the browser reads it ("text" when it gives none);
+   *  "" for the other kinds. */
+  inputType: string;
+  /** What it holds: its value, or the text of an editable element. */
+  text: string;
+}
+
 /** What a reader has going in a card that its editors going away would end. */
 export interface EditorUse {
   /** The focus is in the card: in its code, or in something under one of its
    *  lines. */
   focusInCard: boolean;
-  /** What each text field under the card's lines holds: a comment being
-   *  edited, a reply being written. */
-  zoneFieldValues: readonly string[];
+  /** The fields under the card's lines: a comment being edited, a reply
+   *  being written, and also what only looks like one to the page (the tick
+   *  boxes of a task list in a PR comment). */
+  zoneFields: readonly ZoneField[];
   /** The box for a new comment on one of the file's lines is open. */
   writingComment: boolean;
+}
+
+// The kinds of `input` a reader types text into. The rest hold a value
+// nobody typed: a tick box's is "on", ticked or not.
+const TYPED_INPUT_TYPES: ReadonlySet<string> = new Set([
+  "text", "search", "url", "tel", "email", "password", "number",
+]);
+
+function holdsTypedText(field: ZoneField): boolean {
+  if (field.text === "") return false;
+  return field.kind !== "input" || TYPED_INPUT_TYPES.has(field.inputType);
 }
 
 /**
  * Whether a card's editors can go while the card is far from what the page
  * shows. They take what is drawn under their lines with them, and the focus
- * if it is there, so they stay while either would be lost. The folds a reader
- * opened and the selection are lost with them, and that is accepted.
+ * if it is there, so they stay while the focus is in the card, while
+ * something a reader typed under a line is still there, and while a new
+ * comment is being written. The folds a reader opened and the selection are
+ * lost with them, and that is accepted.
  */
 export function canReleaseEditors(use: EditorUse): boolean {
   return !use.focusInCard
     && !use.writingComment
-    && use.zoneFieldValues.every((value) => value === "");
+    && !use.zoneFields.some(holdsTypedText);
 }
 
 /** A file's text on both sides as the Monaco renderer gets it, or why it has none yet. */

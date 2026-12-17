@@ -5,6 +5,7 @@ import type { SurfaceKind } from "../../../services/monaco/decorations";
 import { afterFirstDiff } from "../../../services/monaco/diffSurface";
 import type { DiffSurface, MonacoDiffMode } from "../../../services/monaco/diffSurface";
 import type { HunkLineIndex } from "../../../services/monaco/hunkLines";
+import { PAGE_OF_CARDS } from "../../../services/monaco/renderer";
 import type { DiffLayout } from "../../../services/monaco/renderer";
 import { planSearch } from "../../../services/monaco/searchDecorations";
 import type { SearchPlan } from "../../../services/monaco/searchDecorations";
@@ -190,7 +191,7 @@ function settleInPage(
   // The element that scrolls the cards, which `ChangesView` marks. Not found
   // by its overflow: a card's body scrolls sideways, which makes it count as
   // one that scrolls up and down too.
-  const page = host?.closest<HTMLElement>("[data-changes-scroller]");
+  const page = host?.closest<HTMLElement>(PAGE_OF_CARDS);
   if (!host || !page) return;
 
   let last: { rowsStart: number; pageHeight: number } | null = null;

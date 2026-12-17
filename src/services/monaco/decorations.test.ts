@@ -364,7 +364,10 @@ describe("estimatedDiffHeight", () => {
 });
 
 describe("canReleaseEditors", () => {
-  const idle = { focusInCard: false, zoneFieldValues: [], writingComment: false };
+  const idle = { focusInCard: false, zoneFields: [], writingComment: false };
+  const textarea = (text: string) => ({ kind: "textarea" as const, inputType: "", text });
+  const input = (inputType: string, text: string) => ({ kind: "input" as const, inputType, text });
+  const editable = (text: string) => ({ kind: "editable" as const, inputType: "", text });
 
   it("lets go of editors nothing is being done in", () => {
     expect(canReleaseEditors(idle)).toBe(true);
@@ -375,12 +378,28 @@ describe("canReleaseEditors", () => {
   });
 
   it("keeps editors with text typed under one of their lines", () => {
-    expect(canReleaseEditors({ ...idle, zoneFieldValues: ["", "a reply half written"] })).toBe(false);
+    expect(canReleaseEditors({ ...idle, zoneFields: [textarea(""), textarea("a reply half written")] })).toBe(false);
+    expect(canReleaseEditors({ ...idle, zoneFields: [input("text", "a gif to find")] })).toBe(false);
+    expect(canReleaseEditors({ ...idle, zoneFields: [input("search", "cat")] })).toBe(false);
+    expect(canReleaseEditors({ ...idle, zoneFields: [editable("typed into an editable element")] })).toBe(false);
   });
 
   it("lets go of editors whose fields are all empty", () => {
-    expect(canReleaseEditors({ ...idle, zoneFieldValues: ["", ""] })).toBe(true);
+    expect(canReleaseEditors({ ...idle, zoneFields: [textarea(""), input("text", ""), editable("")] })).toBe(true);
   });
+
+  // A PR comment draws "- [ ]" and "- [x]" as checkboxes, and a checkbox's
+  // value is "on" whether or not it is ticked.
+  it("lets go of editors over a comment with a task list in it", () => {
+    expect(canReleaseEditors({ ...idle, zoneFields: [input("checkbox", "on"), input("checkbox", "on")] })).toBe(true);
+  });
+
+  it.each(["checkbox", "radio", "button", "submit", "hidden", "range", "color", "file"])(
+    "does not take a %s input for something typed",
+    (inputType) => {
+      expect(canReleaseEditors({ ...idle, zoneFields: [input(inputType, "on")] })).toBe(true);
+    },
+  );
 
   it("keeps the editors of the file a new comment is being written on", () => {
     expect(canReleaseEditors({ ...idle, writingComment: true })).toBe(false);
