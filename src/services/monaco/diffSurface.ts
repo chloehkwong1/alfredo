@@ -1,6 +1,6 @@
 import type { editor } from "monaco-editor";
 import type { DiffViewMode } from "../../types";
-import { changedLinesEdit, modifiedLineForOriginal } from "./decorations";
+import { changedLinesEdit, modifiedLineForOriginal, withGitLineBreaks } from "./decorations";
 import type { loadMonaco } from "./loader";
 import type { DiffLayout } from "./renderer";
 
@@ -170,8 +170,8 @@ export function mountDiffEditor(
   language: string,
   view: { viewMode: MonacoDiffMode; layout: DiffLayout; showFullFile: boolean },
 ): DiffSurface {
-  const originalModel = monaco.editor.createModel(original, language);
-  const modifiedModel = monaco.editor.createModel(modified, language);
+  const originalModel = monaco.editor.createModel(withGitLineBreaks(original), language);
+  const modifiedModel = monaco.editor.createModel(withGitLineBreaks(modified), language);
   const diffEditor = monaco.editor.createDiffEditor(host, {
     ...editorOptions(view.layout),
     ...viewModeOptions(view.viewMode),
@@ -272,7 +272,7 @@ export function mountOneSidedEditor(
   language: string,
   layout: DiffLayout,
 ): DiffSurface {
-  const model = monaco.editor.createModel(text, language);
+  const model = monaco.editor.createModel(withGitLineBreaks(text), language);
   const oneSided = monaco.editor.create(host, {
     ...editorOptions(layout),
     model,
@@ -318,10 +318,14 @@ export function mountOneSidedEditor(
  * including which unchanged regions the reader opened, so the next diff
  * would unfold every one of them. A one-sided file has no editor, and no
  * text, for its other side.
+ *
+ * Here and where the editors are mounted is where a file's text enters a
+ * model, always through `withGitLineBreaks`: a model's line N is then the
+ * line git calls N.
  */
 export function showText(side: editor.ICodeEditor | null, text: string | null): void {
   const model = side?.getModel();
   if (!model || text == null) return;
-  const edit = changedLinesEdit(model.getLinesContent(), text);
+  const edit = changedLinesEdit(model.getLinesContent(), withGitLineBreaks(text));
   if (edit) model.applyEdits([edit]);
 }

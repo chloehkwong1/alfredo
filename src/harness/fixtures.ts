@@ -619,6 +619,101 @@ function singleLineFile(): FixtureFile {
   ]);
 }
 
+/**
+ * A carriage return on its own inside line 3. Git and the backend end a line
+ * at "\n" only, so the entries here, and the hunks numbered from them, count
+ * that line as one. Whatever draws the file must number lines 6 and 10 the same.
+ */
+function bareCarriageReturnFile(): FixtureFile {
+  const lines = terminated([
+    "Release checklist",
+    "",
+    "upload: 40%\rupload: 100%",
+    "",
+    "1. Tag the build",
+    "2. Wait for CI",
+    "3. Publish the draft",
+    "4. Check the updater feed",
+    "5. Post in the channel",
+    "6. Close the milestone",
+    "7. Archive the worktree",
+    "",
+    "Notes go under this line.",
+  ]);
+  return modifiedFile("shapes/bare_cr.txt", lines, [
+    { at: 6, remove: 1, insert: terminated(["2. Wait for CI on both platforms"]) },
+    { at: 10, remove: 1, insert: terminated(["6. Close the milestone and the release issue"]) },
+  ]);
+}
+
+/**
+ * Rails-style Ruby where `end` is a method name and a keyword argument as
+ * well as the end of a block: `shift.end`, `range.end`, `end: value`.
+ */
+function rubyEndWordsFile(): FixtureFile {
+  const lines = terminated([
+    "class ShiftSummary",
+    "  def initialize(shift, range)",
+    "    @shift = shift",
+    "    @range = range",
+    "  end",
+    "",
+    "  def overtime?",
+    "    shift.end > range.end",
+    "  end",
+    "",
+    "  def overlapping",
+    "    Shift.where(start: range.begin, end: range.end).find_each do |other|",
+    "      yield other if other.end > shift.start",
+    "    end",
+    "  end",
+    "",
+    "  def label",
+    "    finish = shift.end",
+    "    \"#{shift.start.strftime('%H:%M')} to #{finish.strftime('%H:%M')}\"",
+    "  end",
+    "",
+    "  private",
+    "",
+    "  attr_reader :shift, :range",
+    "end",
+  ]);
+  return modifiedFile("shapes/shift.rb", lines, [
+    { at: 8, remove: 1, insert: terminated(["    shift.end > range.end + grace_period"]) },
+    {
+      at: 12,
+      remove: 1,
+      insert: terminated(["    Shift.active.where(start: range.begin, end: range.end).find_each do |other|"]),
+    },
+    { at: 18, remove: 1, insert: terminated(["    finish = shift.end || range.end"]) },
+  ]);
+}
+
+/** The only change is how far two lines are indented. */
+function reindentedFile(): FixtureFile {
+  const lines = terminated([
+    "def settle(invoices):",
+    "    total = 0",
+    "    for invoice in invoices:",
+    "        if invoice.paid:",
+    "            continue",
+    "        total += invoice.amount",
+    "        invoice.mark_settled()",
+    "    return total",
+    "",
+    "",
+    "def report(invoices):",
+    "    return f\"{settle(invoices):.2f}\"",
+  ]);
+  return modifiedFile("shapes/reindent.py", lines, [
+    {
+      at: 6,
+      remove: 2,
+      insert: terminated(["            total += invoice.amount", "            invoice.mark_settled()"]),
+    },
+  ]);
+}
+
 function shapesScenario(): Scenario {
   return branchOf("One file of every awkward shape", [
     addedFile("shapes/added.ts", sourceLines("shapes/added.ts")),
@@ -632,6 +727,9 @@ function shapesScenario(): Scenario {
     modifiedSourceFile("shapes/pipeline.yml", 5),
     modifiedSourceFile("shapes/NOTES.md", 6),
     modifiedSourceFile("shapes/parser.rs", 7),
+    bareCarriageReturnFile(),
+    rubyEndWordsFile(),
+    reindentedFile(),
     // A changed file whose new side arrives without text.
     { ...modifiedSourceFile("shapes/original_only.ts", 8), sidesWithoutText: ["modified"] },
     // Last, so a renderer that struggles with it only meets it on scroll.

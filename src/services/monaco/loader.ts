@@ -52,10 +52,10 @@ export function loadMonaco(): Promise<MonacoNamespace> {
     import("monaco-editor/platform/keybinding/common/keybindingsRegistry.js"),
     // @ts-expect-error Monaco ships no types for its internal modules.
     import("monaco-editor/base/common/platform.js"),
-  ]).then(([monaco, { registerTomlAndErb }, { KeybindingsRegistry }, { isMacintosh }]) => {
+  ]).then(([monaco, { registerGrammars }, { KeybindingsRegistry }, { isMacintosh }]) => {
     turnOffLanguageServices(monaco);
     keepOnlyReadingKeys(monaco, KeybindingsRegistry, isMacintosh);
-    registerTomlAndErb(monaco.languages);
+    registerGrammars(monaco.languages);
     keepMonacoOnAppTheme(monaco.editor);
     return monaco;
   });

@@ -3,11 +3,13 @@ import {
   canReleaseEditors,
   changedLinesEdit,
   estimatedDiffHeight,
+  gitLineCount,
   isRenderable,
   modifiedLineForOriginal,
   resolveDiffContent,
   sideSource,
   surfaceKindFor,
+  withGitLineBreaks,
 } from "./decorations";
 import type { LineEdit, SideSource } from "./decorations";
 import type { DiffFile } from "../../types";
@@ -281,6 +283,71 @@ describe("changedLinesEdit", () => {
 
   it("ignores a byte order mark, which a Monaco model never holds", () => {
     expect(changedLinesEdit(shown, "\uFEFFone\ntwo\nthree\nfour\nfive")).toBeNull();
+  });
+});
+
+describe("withGitLineBreaks", () => {
+  // What a Monaco model would number the lines of: it ends one at "\r\n",
+  // "\r" or "\n".
+  const modelLines = (text: string) => text.split(/\r\n|\r|\n/);
+  // What git and the backend's hunks number: a line ends at "\n".
+  const gitLines = (text: string) => text.split("\n");
+
+  it("keeps a lone carriage return in the middle of a line inside that line", () => {
+    const text = "one\ntwo\nprogress 40%\rprogress 100%\nfour\n";
+    const shown = withGitLineBreaks(text);
+    expect(shown).toBe("one\ntwo\nprogress 40%\u240dprogress 100%\nfour\n");
+    expect(modelLines(shown)).toHaveLength(gitLines(text).length);
+    expect(modelLines(shown)[3]).toBe("four");
+  });
+
+  it("makes one line of a file whose only line endings are carriage returns", () => {
+    const shown = withGitLineBreaks("one\rtwo\rthree\r");
+    expect(shown).toBe("one\u240dtwo\u240dthree\u240d");
+    expect(modelLines(shown)).toHaveLength(1);
+  });
+
+  it("leaves CRLF line endings as they are", () => {
+    const text = "one\r\ntwo\r\nthree\r\n";
+    expect(withGitLineBreaks(text)).toBe(text);
+  });
+
+  it("takes only the first of two carriage returns before a line feed", () => {
+    expect(withGitLineBreaks("one\r\r\ntwo")).toBe("one\u240d\r\ntwo");
+  });
+
+  it("replaces a lone carriage return at the very end", () => {
+    const shown = withGitLineBreaks("one\ntwo\r");
+    expect(shown).toBe("one\ntwo\u240d");
+    expect(modelLines(shown)).toHaveLength(2);
+  });
+
+  it("returns the same string when there is no carriage return", () => {
+    const text = "one\ntwo\n";
+    expect(withGitLineBreaks(text)).toBe(text);
+    expect(withGitLineBreaks("")).toBe("");
+  });
+});
+
+describe("gitLineCount", () => {
+  it("counts the lines a model has once its text has git's line breaks", () => {
+    const modelLineCount = (text: string) => withGitLineBreaks(text).split(/\r\n|\r|\n/).length;
+    for (const text of [
+      "",
+      "one",
+      "one\n",
+      "one\ntwo\nthree",
+      "one\r\ntwo\r\n",
+      "one\ntwo\nprogress 40%\rprogress 100%\nfour\n",
+      "one\rtwo\rthree\r",
+      "one\r\r\ntwo",
+    ]) {
+      expect(gitLineCount(text)).toBe(modelLineCount(text));
+    }
+  });
+
+  it("does not count a lone carriage return as a line break", () => {
+    expect(gitLineCount("one\rtwo\nthree")).toBe(2);
   });
 });
 

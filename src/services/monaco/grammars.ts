@@ -73,10 +73,15 @@ const toml: languages.IMonarchLanguage = {
   },
 };
 
-// The language inside an ERB tag. Monaco's Ruby grammar pops its state stack at
-// every `end` and throws when the stack is already empty, which is exactly what
-// `<% end %>` hands it: the block was opened in an earlier tag. This is the
-// same grammar started one state lower, so that `end` has something to pop.
+// Monaco's Ruby grammar pops its state stack at every word `end` and throws
+// when the stack is already empty (`ruby.js`, the two `end` cases of `root`;
+// `monarchLexer.js`, "trying to pop an empty stack"). It takes `shift.end`,
+// `range.end` and an `end:` keyword argument for the end of a block, so an
+// ordinary Rails file empties the stack and stops being coloured. So does
+// `<% end %>` in an ERB file: its block was opened in an earlier tag. This is
+// the same grammar started one state lower, so that an `end` always has
+// something to pop. It is what `ruby` files use, and the language inside an
+// ERB tag.
 const RUBY_IN_ERB = "ruby-in-erb";
 
 async function rubyStartedOneStateLower(): Promise<languages.IMonarchLanguage> {
@@ -202,12 +207,19 @@ const erb: languages.IMonarchLanguage = {
   },
 };
 
-/** Give Monaco the two languages it lacks. Called once by `loadMonaco`. */
-export function registerTomlAndErb(monacoLanguages: typeof languages): void {
+/**
+ * Give Monaco the two languages it lacks, and put its Ruby grammar on a start
+ * state it cannot fall out of. Called once by `loadMonaco`, after Monaco has
+ * registered its own grammars: a language's latest tokens provider replaces
+ * the one before (`tokenizationRegistry.js`, `registerFactory`).
+ */
+export function registerGrammars(monacoLanguages: typeof languages): void {
   monacoLanguages.register({ id: "toml" });
   monacoLanguages.setMonarchTokensProvider("toml", toml);
   monacoLanguages.register({ id: "erb" });
   monacoLanguages.setMonarchTokensProvider("erb", erb);
   monacoLanguages.register({ id: RUBY_IN_ERB });
   monacoLanguages.registerTokensProviderFactory(RUBY_IN_ERB, { create: rubyStartedOneStateLower });
+  // Every extension that `languages.ts` maps to `ruby`: rb, rake, gemspec.
+  monacoLanguages.registerTokensProviderFactory("ruby", { create: rubyStartedOneStateLower });
 }

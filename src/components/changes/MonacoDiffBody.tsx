@@ -4,7 +4,7 @@ import type { Annotation, DiffFile, DiffSide, PrComment } from "../../types";
 import type { DiffContent } from "../../hooks/useDiffContent";
 import type { ActiveSearchMatchInFile } from "../../hooks/useDiffSearch";
 import { loadMonaco } from "../../services/monaco/loader";
-import { isRenderable, surfaceKindFor } from "../../services/monaco/decorations";
+import { gitLineCount, isRenderable, surfaceKindFor } from "../../services/monaco/decorations";
 import {
   afterFirstDiff,
   mountDiffEditor,
@@ -81,9 +81,6 @@ export interface MonacoDiffBodyProps {
    *  time that is worked out. */
   onHeightChange?: (height: number) => void;
 }
-
-// What ends a line in a Monaco model.
-const LINE_BREAK = /\r\n|\r|\n/;
 
 /** Whether all of an element is above what the page of cards shows. */
 function isAbovePageView(element: HTMLElement, page: HTMLElement): boolean {
@@ -415,8 +412,8 @@ export function MonacoDiffBody({
   // threads first, then its comments. What is on a line its side no longer
   // has is not drawn.
   const lineCounts = useMemo(() => ({
-    original: original?.split(LINE_BREAK).length ?? 0,
-    modified: modified?.split(LINE_BREAK).length ?? 0,
+    original: original == null ? 0 : gitLineCount(original),
+    modified: modified == null ? 0 : gitLineCount(modified),
   }), [original, modified]);
   const annotationGroups = useMemo(
     () => placeLineItems(annotationsByLine, hunkLines, surfaceKind, viewMode, lineCounts),

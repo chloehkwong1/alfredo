@@ -203,6 +203,30 @@ export function resolveDiffContent(
   return { status: "ready", original: original.text, modified: modified.text };
 }
 
+// U+240D, the picture of a carriage return.
+const CARRIAGE_RETURN_SYMBOL = "\u240d";
+
+/**
+ * A file's text with a line break wherever git sees one and nowhere else:
+ * what an editor model must be given. Git ends a line at `\n`. A Monaco model
+ * ends one at a `\r` on its own as well, so every line under such a `\r`
+ * would be numbered one higher than the hunks number it, and a comment made
+ * there would be recorded against another line. Each `\r` that no `\n`
+ * follows becomes the symbol for one, which stays in its line. `\r\n` is
+ * left as it is: a model keeps that as one line break.
+ */
+export function withGitLineBreaks(text: string): string {
+  return text.includes("\r") ? text.replace(/\r(?!\n)/g, CARRIAGE_RETURN_SYMBOL) : text;
+}
+
+/** How many lines a model given `text` has (`withGitLineBreaks`): one, and
+ *  one more for each `\n`. */
+export function gitLineCount(text: string): number {
+  let count = 1;
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) count++;
+  return count;
+}
+
 /** One replacement of text in an editor model. Lines and columns count from 1,
  *  as Monaco's do. */
 export interface LineEdit {
@@ -222,6 +246,8 @@ export interface LineEdit {
  * `text` is read the way a Monaco model reads it: a line ends at `\r\n`, `\r`
  * or `\n`, and a leading byte order mark is not part of the first line. The
  * edit's own line breaks are `\n`; a model turns them into its own kind.
+ * (The diff view hands both a model and this function text that has been
+ * through `withGitLineBreaks`, which has no `\r` on its own left in it.)
  */
 export function changedLinesEdit(shownLines: readonly string[], text: string): LineEdit | null {
   const lines = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).split(/\r\n|\r|\n/);
