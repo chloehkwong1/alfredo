@@ -1,3 +1,15 @@
 {
-  "identifier": "com.alfredo.e2e"
+  "identifier": "com.alfredo.e2e",
+  "app": {
+    "windows": [
+      {
+        "title": "Alfredo",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600,
+        "visible": false
+      }
+    ]
+  }
 }

@@ -255,6 +255,18 @@ fn keep_drawing_when_hidden(app: &tauri::App) {
         tracing::warn!("[webdriver] no main window; hidden-page drawing left on");
         return;
     };
+    // The test window opens hidden (`visible: false` in tauri.e2e.conf.json).
+    // Make it fully transparent and click-through, then show it behind every
+    // other window: WebKit draws it as a shown window, the user never sees it.
+    // (Left hidden, WebKit skips drawing parts of the page.)
+    if let Ok(ns_window) = window.ns_window() {
+        let ns_window = ns_window as *mut AnyObject;
+        unsafe {
+            let _: () = msg_send![ns_window, setAlphaValue: 0.0_f64];
+            let _: () = msg_send![ns_window, setIgnoresMouseEvents: true];
+            let _: () = msg_send![ns_window, orderBack: std::ptr::null::<AnyObject>()];
+        }
+    }
     let _ = window.with_webview(|webview| unsafe {
         let view = webview.inner() as *mut AnyObject;
         let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: false];
