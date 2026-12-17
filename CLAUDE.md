@@ -15,7 +15,7 @@ npm run e2e:build             # Debug app with an embedded WebDriver server (fea
 npm run test:e2e              # Drives that real app (WKWebView + Rust) on a throwaway repo; screenshots in .superpowers/e2e/
 ```
 
-End-to-end tests live in `e2e/`. `e2e/launch.mjs` builds a fixture repo, a throwaway HOME (so the app never touches your profile, ~/.claude or shell setup) and a stub `claude`, then connects WebdriverIO on port 4445. Use it to check UI changes in the real app before asking Chloe to test. Never enable the `webdriver` feature in a release build.
+End-to-end tests live in `e2e/`. `e2e/launch.mjs` builds a fixture repo, a throwaway HOME (so the app never touches your profile, ~/.claude or shell setup) and a stub `claude`, then connects WebdriverIO on port 4445. Use it to check UI changes in the real app before asking Chloe to test. The test window never takes focus and ignores clicks: with two displays it shows on the main (menu-bar) display, with one it is invisible; `ALFREDO_E2E_DISPLAY=<index>|hidden` overrides. Never enable the `webdriver` feature in a release build.
 
 Package manager is **npm**, not pnpm or yarn. Lockfile is `package-lock.json`.
 

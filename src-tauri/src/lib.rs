@@ -242,8 +242,23 @@ fn log_open_files_periodically(app: tauri::AppHandle) {
     });
 }
 
-/// Test builds only. A test run keeps the app behind the user's windows, and
-/// WebKit stops drawing a page whose window is covered, so turn that off.
+/// Test builds only: the display the test window shows on, or `None` to keep it
+/// invisible. `ALFREDO_E2E_DISPLAY` is a display index or "hidden"; unset, it
+/// is the main display (the one with the menu bar) when there are two or more,
+/// so the user keeps the other display, and invisible with one.
+#[cfg(all(feature = "webdriver", target_os = "macos"))]
+fn e2e_display(window: &tauri::WebviewWindow) -> Option<tauri::Monitor> {
+    let monitors = window.available_monitors().ok()?;
+    match std::env::var("ALFREDO_E2E_DISPLAY").ok().as_deref() {
+        Some("hidden") => None,
+        Some(index) => index.parse::<usize>().ok().and_then(|i| monitors.into_iter().nth(i)),
+        None if monitors.len() > 1 => window.primary_monitor().ok().flatten(),
+        None => None,
+    }
+}
+
+/// Test builds only. Places the test window (see `e2e_display`), and turns off
+/// WebKit's habit of not drawing a page whose window is covered.
 /// These are private WebKit setters; they exist on macOS 26 (checked with
 /// `respondsToSelector:`). If a future WebKit drops one, the test fails to
 /// see the page draw; the app itself is unaffected.
@@ -256,15 +271,33 @@ fn keep_drawing_when_hidden(app: &tauri::App) {
         return;
     };
     // The test window opens hidden (`visible: false` in tauri.e2e.conf.json).
-    // Make it fully transparent and click-through, then show it behind every
-    // other window: WebKit draws it as a shown window, the user never sees it.
-    // (Left hidden, WebKit skips drawing parts of the page.)
+    // It is click-through and never takes focus. With two displays it shows on
+    // one (see `e2e_display`), so the user can watch it and work on the other;
+    // with one display it is fully transparent and behind every window
+    // (left hidden, WebKit skips drawing parts of the page).
+    // ALFREDO_E2E_DISPLAY picks a display by index, or "hidden".
+    let display = e2e_display(&window);
+    if let Some(monitor) = &display {
+        let at = monitor.position();
+        let _ = window.set_position(tauri::PhysicalPosition::new(at.x + 40, at.y + 40));
+    }
     if let Ok(ns_window) = window.ns_window() {
         let ns_window = ns_window as *mut AnyObject;
         unsafe {
-            let _: () = msg_send![ns_window, setAlphaValue: 0.0_f64];
             let _: () = msg_send![ns_window, setIgnoresMouseEvents: true];
-            let _: () = msg_send![ns_window, orderBack: std::ptr::null::<AnyObject>()];
+            if display.is_some() {
+                // Show it in every Space of its display, also over a full-screen
+                // app there, and keep it out of ⌘-`: CanJoinAllSpaces |
+                // IgnoresCycle | FullScreenAuxiliary. A window stays on the
+                // display it is placed on, so the other display is untouched.
+                const ALL_SPACES_OF_ITS_DISPLAY: usize = (1 << 0) | (1 << 6) | (1 << 8);
+                let _: () = msg_send![ns_window, setCollectionBehavior: ALL_SPACES_OF_ITS_DISPLAY];
+                // `show` puts the window on screen without activating the app.
+                let _ = window.show();
+            } else {
+                let _: () = msg_send![ns_window, setAlphaValue: 0.0_f64];
+                let _: () = msg_send![ns_window, orderBack: std::ptr::null::<AnyObject>()];
+            }
         }
     } else {
         tracing::warn!("[webdriver] no NSWindow; the test window stays hidden and may not draw");
