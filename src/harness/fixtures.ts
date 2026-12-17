@@ -385,10 +385,13 @@ function prComment(
   };
 }
 
-function singleScenario(): Scenario {
+function singleScenario({ foldedThread = false }: ScenarioOptions): Scenario {
   const file = settingsPanelFile();
   const [deletedRun] = file.edits;
   const newSide = newSideLines(file);
+  // An unchanged line some fifty lines from the nearest change on either
+  // side, so the diff view folds it away.
+  const foldedLine = lineNumberOf(newSide, "    await saveSettings({ ...settings, shortcuts: draft });");
   const addedLine = lineNumberOf(newSide, "  const reset = useCallback(() => {");
   const changedLine = lineNumberOf(
     newSide,
@@ -425,6 +428,18 @@ function singleScenario(): Scenario {
         "robin-reviewer",
         "Is there a ticket for the debounce before this comment goes?",
       ),
+      ...(foldedThread
+        ? [
+            prComment(
+              9004,
+              { id: "PRRT_harness_folded", resolved: false, rootId: null },
+              foldedLine,
+              "new",
+              "robin-reviewer",
+              "Not part of this change, but should a failed save say so here?",
+            ),
+          ]
+        : []),
     ],
   };
 }
@@ -672,10 +687,16 @@ function branchOf(message: string, files: FixtureFile[]): Scenario {
   };
 }
 
-export function buildScenario(name: ScenarioName): Scenario {
+export interface ScenarioOptions {
+  /** `single` only: one more open PR thread, on an unchanged new-side line
+   *  that is far from every change, where the diff view folds the lines away. */
+  foldedThread?: boolean;
+}
+
+export function buildScenario(name: ScenarioName, options: ScenarioOptions = {}): Scenario {
   switch (name) {
     case "single":
-      return singleScenario();
+      return singleScenario(options);
     case "commit":
       return commitScenario();
     case "large":

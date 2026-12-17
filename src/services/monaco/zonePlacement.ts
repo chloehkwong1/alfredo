@@ -152,3 +152,13 @@ export function groupAtRow<T>(
   const onRow = groups.filter((group) => rowLineNumber(group, index) === rowLine);
   return onRow.find((group) => group.key.startsWith("new:")) ?? onRow[0] ?? null;
 }
+
+/**
+ * How far down to scroll a view `viewHeight` tall so that the block from
+ * `top` to `bottom` shows: in the middle of the view when it fits, from its
+ * top when it is taller than the view. All in pixels from the start of the text.
+ */
+export function scrollTopToShow(top: number, bottom: number, viewHeight: number): number {
+  const spare = Math.max(0, viewHeight - (bottom - top));
+  return Math.max(0, Math.round(top - spare / 2));
+}

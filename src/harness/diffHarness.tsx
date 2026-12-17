@@ -32,6 +32,8 @@ import "../styles/globals.css";
  *   pr=0|1                    give the worktree a PR, so review paths are live: a
  *                             thread then takes a reply and a resolve, and the
  *                             mock backend answers both and sends the comments back
+ *   foldedThread=0|1          scenario=single: one more open PR thread, on an unchanged
+ *                             line far from every change, which the diff view folds away
  */
 
 type MonacoNamespace = typeof import("monaco-editor");
@@ -74,7 +76,7 @@ function flag(name: string): boolean | undefined {
 }
 
 const scenarioName = choice("scenario", SCENARIO_NAMES) ?? "single";
-const scenario = buildScenario(scenarioName);
+const scenario = buildScenario(scenarioName, { foldedThread: flag("foldedThread") });
 const target = choice("target", TARGETS) ?? DEFAULT_TARGET[scenarioName];
 const backend = installMockBackend(scenario, (comments) => {
   // What the app's GitHub sync does with the comments of a `github:pr-update`.

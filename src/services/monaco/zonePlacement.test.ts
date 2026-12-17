@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DiffFile, DiffHunk, DiffLine } from "../../types";
 import { buildHunkLineIndex } from "./hunkLines";
-import { groupAtRow, placeLineItems, rowLineNumber, zoneOrdinal } from "./zonePlacement";
+import { groupAtRow, placeLineItems, rowLineNumber, scrollTopToShow, zoneOrdinal } from "./zonePlacement";
 import type { PlacedGroup } from "./zonePlacement";
 
 const ctx = (oldLine: number, newLine: number): DiffLine => ({
@@ -322,5 +322,28 @@ describe("groupAtRow", () => {
   it("finds nothing for a row with no group", () => {
     expect(groupAtRow(placeInDiff("inline", "new:11"), replacement, 12)).toBeNull();
     expect(groupAtRow([], replacement, 11)).toBeNull();
+  });
+});
+
+describe("scrollTopToShow", () => {
+  it("puts a block that fits in the middle of the view", () => {
+    // 200 tall in a view of 600: 200 to spare above and below.
+    expect(scrollTopToShow(1000, 1200, 600)).toBe(800);
+  });
+
+  it("puts a block as tall as the view at its top", () => {
+    expect(scrollTopToShow(1000, 1600, 600)).toBe(1000);
+  });
+
+  it("starts a block taller than the view from its top", () => {
+    expect(scrollTopToShow(1000, 1900, 600)).toBe(1000);
+  });
+
+  it("does not scroll above the start of the text", () => {
+    expect(scrollTopToShow(50, 150, 600)).toBe(0);
+  });
+
+  it("gives a whole number of pixels", () => {
+    expect(scrollTopToShow(1000, 1205, 600)).toBe(803);
   });
 });

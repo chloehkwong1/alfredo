@@ -257,6 +257,7 @@ export function MonacoDiffBody({
     [threadGroups, annotationGroups],
   );
   const zoneNodes = useLineZones(surface, lineZones);
+  const linesWithThreads = useMemo(() => new Set(threadGroups.map((group) => group.key)), [threadGroups]);
 
   // A jump to a PR thread. The card opens the thread; once it is open, its
   // zone is brought into view.
@@ -293,6 +294,7 @@ export function MonacoDiffBody({
       <AnnotationZones
         groups={annotationGroups}
         zoneNodes={zoneNodes}
+        linesWithThreads={linesWithThreads}
         onDeleteAnnotation={onDeleteAnnotation}
         onEditAnnotation={onEditAnnotation}
       />
