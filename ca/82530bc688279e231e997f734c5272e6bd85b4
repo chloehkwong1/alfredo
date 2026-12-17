@@ -1,0 +1,38 @@
+src/api.ts
+  s_1a8626c48e4dac::t_0921d202fed6ee 611-612
+src/services/monaco/zonePlacement.test.ts
+  s_1a8626c48e4dac::t_8d027cec2db43c 222-224
+src/services/monaco/viewZones.ts
+  s_1a8626c48e4dac::t_cf73102a39f26a 8-9
+src/harness/fixtures.ts
+  s_1a8626c48e4dac::t_813012d8b8902b 236-237
+  s_1a8626c48e4dac::t_f36830e526a727 720
+src/components/changes/monaco/useEditorRange.ts
+  s_1a8626c48e4dac::t_682434436685ae 102
+src/components/changes/ChangesView.tsx
+  s_1a8626c48e4dac::t_0665cbdde228ab 452-453,531
+src/hooks/useDiffContent.ts
+  s_1a8626c48e4dac::t_c07d874ca5de18 20-21
+src/services/monaco/zonePlacement.ts
+  s_1a8626c48e4dac::t_2709da223d1bb9 104-107
+src/harness/diffHarness.tsx
+  s_1a8626c48e4dac::t_06f55d85bbd0bb 91-93
+src/services/monaco/diffSurface.ts
+  s_1a8626c48e4dac::t_8d2b2efb51adad 234-235,261-263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ca82530bc688279e231e997f734c5272e6bd85b4",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
