@@ -254,7 +254,14 @@ pub fn run() {
         std::env::set_var("LANG", "en_US.UTF-8");
     }
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Lets an end-to-end test drive the app over WebDriver. Compiled only with
+    // `--features webdriver`, and even then it opens a port only when the app
+    // starts with TAURI_WEBDRIVER_PORT set. Never in a release build.
+    #[cfg(feature = "webdriver")]
+    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+
+    builder
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             use tauri::Manager;
             // Strict router: only act on a valid open-issue invocation. Anything
