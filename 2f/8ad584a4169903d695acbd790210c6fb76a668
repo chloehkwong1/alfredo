@@ -1,0 +1,25 @@
+src-tauri/src/lib.rs
+  s_1a8626c48e4dac::t_dc2e03515f2216 344-349
+  s_1a8626c48e4dac::t_1cc50e3fceac9c 269-270,311-313
+  s_1a8626c48e4dac::t_c7c9faee043547 314
+e2e/parity.e2e.mjs
+  s_1a8626c48e4dac::t_e83bc7e33ea3d2 128-131,133-135,137-149,151-153,440-441,451-452
+  s_1a8626c48e4dac::t_0d3c540f1a5381 207,209-213,364,378,381,385
+  s_1a8626c48e4dac::t_1cc50e3fceac9c 391,416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2f8ad584a4169903d695acbd790210c6fb76a668",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
