@@ -54,7 +54,7 @@ keyring = { version = "3", features = ["apple-native"] }
 url = "2"
 semver = "1"
 dirs = "5"
-rodio = { version = "0.20", default-features = false, features = ["wav"] }
+rodio = { version = "0.23", default-features = false, features = ["wav"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
