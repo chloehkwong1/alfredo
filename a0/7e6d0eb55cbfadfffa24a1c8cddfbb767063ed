@@ -1,0 +1,33 @@
+src/services/monaco/loader.ts
+  s_1a8626c48e4dac::t_9a295a0d9506e2 55,58
+src/services/monaco/decorations.ts
+  s_1a8626c48e4dac::t_9a295a0d9506e2 206-229,249-250
+src/services/monaco/decorations.test.ts
+  s_1a8626c48e4dac::t_31748192171a2c 6
+  s_1a8626c48e4dac::t_daffcb87a2575e 12,289-352
+  s_1a8626c48e4dac::t_4e2a18deab55f4 353
+src/harness/fixtures.ts
+  s_1a8626c48e4dac::t_620e64cefd3692 622-716,730-732
+src/services/monaco/diffSurface.ts
+  s_1a8626c48e4dac::t_9a295a0d9506e2 3,173-174,275,321-324,329
+src/services/monaco/grammars.ts
+  s_1a8626c48e4dac::t_9a295a0d9506e2 76-84,210-216,223-224
+src/components/changes/MonacoDiffBody.tsx
+  s_1a8626c48e4dac::t_9a295a0d9506e2 7,415-416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a07e6d0eb55cbfadfffa24a1c8cddfbb767063ed",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
