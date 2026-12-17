@@ -260,6 +260,9 @@ pub fn run() {
     // starts with TAURI_WEBDRIVER_PORT set. Never in a release build.
     #[cfg(feature = "webdriver")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+    // A test run must never pull focus from the app the user is working in.
+    #[cfg(all(feature = "webdriver", target_os = "macos"))]
+    let builder = builder.activate_ignoring_other_apps(false);
 
     builder
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -293,6 +296,10 @@ pub fn run() {
         .manage(commands::session::ResumeSidecarLock::default())
         .manage(commands::linear_launch::PendingOpenIssue::default())
         .setup(|app| {
+            // Test builds run as an accessory app: no Dock icon, and the
+            // window never becomes the front app.
+            #[cfg(all(feature = "webdriver", target_os = "macos"))]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             crate::logging::init();
             #[cfg(unix)]
             match raise_open_file_limit() {

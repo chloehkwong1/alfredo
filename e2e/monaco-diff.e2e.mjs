@@ -18,14 +18,19 @@ writeAppData(repo);
 const session = await launchApp();
 const { browser } = session;
 try {
+  // Wait for the app page first: before it loads, the webview is on a blank
+  // page where localStorage throws "The operation is insecure".
+  await browser.$(byText("e2e-feature")).waitForExist({ timeout: 30_000 });
   await browser.execute(() => {
     localStorage.setItem("alfredo:monaco", "1");
     window.dispatchEvent(new Event("alfredo-diff-renderer-changed"));
   });
 
-  await browser.$(byText("e2e-feature")).waitForExist({ timeout: 30_000 });
-  await browser.$(byText("e2e-feature")).click();
-  await browser.$(byText("limits.ts")).waitForExist({ timeout: 30_000 });
+  // The first click can land before the row is interactive; retry it once.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await browser.$(byText("e2e-feature")).click();
+    if (await browser.$(byText("limits.ts")).waitForExist({ timeout: 10_000 }).then(() => true, () => false)) break;
+  }
   await browser.$(byText("limits.ts")).click();
 
   const editor = browser.$(".monaco-diff-editor");
@@ -33,8 +38,9 @@ try {
   check("Monaco diff editor renders the clicked file", rendered);
 
   if (rendered) {
-    await browser.pause(1500); // let Monaco compute the diff and fold unchanged regions
-    const state = await browser.execute(() => {
+    // Monaco computes the diff in a worker and draws lazily; a window behind
+    // other apps draws more slowly, so wait for the result, not a fixed time.
+    const readState = () => browser.execute(() => {
       const ed = document.querySelector(".monaco-diff-editor");
       const box = ed.getBoundingClientRect();
       const numbers = [...ed.querySelectorAll(".editor.modified .line-numbers")].map((n) => n.textContent.trim());
@@ -47,6 +53,11 @@ try {
         shows198: numbers.includes("198"),
       };
     });
+    let state = await readState();
+    for (let waited = 0; waited < 15_000 && !(state.shows46 && state.foldedRegions >= 2); waited += 500) {
+      await browser.pause(500);
+      state = await readState();
+    }
     check("both changed lines are marked", state.changedLines >= 2, `${state.changedLines} marks`);
     check("unchanged regions are folded", state.foldedRegions >= 2, `${state.foldedRegions} folds`);
     check("the first change (line 46) is in view", state.shows46);
