@@ -4,7 +4,7 @@ import type { Annotation, DiffFile, DiffSide, PrComment } from "../../types";
 import type { DiffContent } from "../../hooks/useDiffContent";
 import type { ActiveSearchMatchInFile } from "../../hooks/useDiffSearch";
 import { loadMonaco } from "../../services/monaco/loader";
-import { gitLineCount, isRenderable, surfaceKindFor } from "../../services/monaco/decorations";
+import { gitLineCount, isRenderable, linesDrawnInList, MOST_LINES_IN_LIST, surfaceKindFor } from "../../services/monaco/decorations";
 import {
   afterFirstDiff,
   mountDiffEditor,
@@ -16,6 +16,7 @@ import {
 import type { DiffSurface, MonacoDiffMode } from "../../services/monaco/diffSurface";
 import { buildHunkLineIndex } from "../../services/monaco/hunkLines";
 import { pathToLanguageId } from "../../services/monaco/languages";
+import { Button } from "../ui/Button";
 import { PAGE_OF_CARDS } from "../../services/monaco/renderer";
 import type { DiffLayout } from "../../services/monaco/renderer";
 import { groupAtRow, placeLineItems } from "../../services/monaco/zonePlacement";
@@ -84,6 +85,9 @@ export interface MonacoDiffBodyProps {
   /** The stacked layout: told how tall what is drawn here is, in pixels, each
    *  time that is worked out. */
   onHeightChange?: (height: number) => void;
+  /** Shows this file on its own: the stacked layout offers it in place of a
+   *  file too long to draw in the list (`MOST_LINES_IN_LIST`). */
+  onOpenFile?: (path: string) => void;
 }
 
 /** Whether all of an element is above what the page of cards shows. */
@@ -171,16 +175,16 @@ const NOT_AVAILABLE = {
 };
 
 /**
- * What stands in for a file that cannot be drawn. In the stacked layout it
+ * What stands in for a file that is not drawn. In the stacked layout it
  * takes over a place the card kept `reservedHeight` tall, and comes down to
  * its own height the way the editors come to theirs (`fitterInPage`): without
  * moving what the reader is looking at, and not while the page is moving.
  */
-function ContentUnavailable({
-  because,
+function CardNotice({
   reservedHeight,
   onHeightChange,
-}: { because: keyof typeof NOT_AVAILABLE } & Pick<MonacoDiffBodyProps, "reservedHeight" | "onHeightChange">) {
+  children,
+}: Pick<MonacoDiffBodyProps, "reservedHeight" | "onHeightChange"> & { children: React.ReactNode }) {
   const noticeRef = useRef<HTMLDivElement | null>(null);
   // Whether it has come down to its own height: it takes over a place once.
   const fitted = useRef(false);
@@ -204,7 +208,7 @@ function ContentUnavailable({
 
   return (
     <div ref={noticeRef} className="px-4 py-3 text-sm text-text-secondary">
-      Content not available — {NOT_AVAILABLE[because]}
+      {children}
     </div>
   );
 }
@@ -272,6 +276,7 @@ export function MonacoDiffBody({
   answeredSearchMatch,
   reservedHeight,
   onHeightChange,
+  onOpenFile,
 }: MonacoDiffBodyProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The mounted editors: `null` until Monaco has loaded, and again once they
@@ -287,6 +292,17 @@ export function MonacoDiffBody({
   const modified = content.status === "ready" ? content.modified : null;
   const renderable = isRenderable(file.status, original, modified);
   const surfaceKind = surfaceKindFor(file.status);
+  // A card in a page of cards is as tall as what it draws: past a limit it
+  // shows a notice, and no editors (`MOST_LINES_IN_LIST`).
+  const linesInList = useMemo(() => {
+    if (layout !== "stacked") return 0;
+    const wholeFile = showFullFile && surfaceKind === "diff" && original !== null && modified !== null
+      ? { original: gitLineCount(original), modified: gitLineCount(modified) }
+      : null;
+    return linesDrawnInList(file, wholeFile);
+  }, [layout, showFullFile, surfaceKind, file, original, modified]);
+  const tooLongForList = linesInList > MOST_LINES_IN_LIST;
+  const drawable = renderable && !tooLongForList;
 
   // Monaco loads asynchronously, so the editors mount with whatever the props
   // are by then, not what they were when the mount started.
@@ -303,13 +319,13 @@ export function MonacoDiffBody({
     const host = hostRef.current;
     if (!host || layout !== "stacked" || reservedHeight === undefined || host.style.height !== "") return;
     host.style.height = `${reservedHeight}px`;
-  }, [renderable, layout, reservedHeight]);
+  }, [drawable, layout, reservedHeight]);
 
   // Mount the editors once per file. Not once per layout: a file that goes
   // from one card of many to the only card keeps its editors (below), and
   // with them what a reader is typing under one of its lines.
   useEffect(() => {
-    if (!renderable) return;
+    if (!drawable) return;
     let disposed = false;
     let mounted: DiffSurface | null = null;
     const disposables: { dispose(): void }[] = [];
@@ -352,7 +368,7 @@ export function MonacoDiffBody({
       mounted?.dispose();
       setSurface(null);
     };
-  }, [file.path, renderable, surfaceKind]);
+  }, [file.path, drawable, surfaceKind]);
 
   // The layout, for the editors there are: who scrolls, and how tall their
   // element is. A change of layout changes both in place, before the card is
@@ -486,6 +502,20 @@ export function MonacoDiffBody({
   });
 
   const reservedInPage = layout === "stacked" ? reservedHeight : undefined;
+  if (tooLongForList) {
+    return (
+      <CardNotice reservedHeight={reservedInPage} onHeightChange={onHeightChange}>
+        <div className="flex items-center gap-3">
+          <span>Large file: {linesInList.toLocaleString("en-GB")} lines. It is not drawn in the list.</span>
+          {onOpenFile && (
+            <Button size="sm" variant="secondary" onClick={() => onOpenFile(file.path)}>
+              Open file
+            </Button>
+          )}
+        </div>
+      </CardNotice>
+    );
+  }
   if (content.status === "loading") {
     return (
       <div className="px-4 py-3 text-sm text-text-secondary" style={{ minHeight: reservedInPage }}>
@@ -497,7 +527,11 @@ export function MonacoDiffBody({
     const because = viewerFailed
       ? "viewerFailed"
       : content.status === "unavailable" && content.fetchFailed ? "fetchFailed" : "noText";
-    return <ContentUnavailable because={because} reservedHeight={reservedInPage} onHeightChange={onHeightChange} />;
+    return (
+      <CardNotice reservedHeight={reservedInPage} onHeightChange={onHeightChange}>
+        Content not available — {NOT_AVAILABLE[because]}
+      </CardNotice>
+    );
   }
 
   return (

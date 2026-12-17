@@ -77,6 +77,8 @@ interface DiffFileCardProps {
   searchQuery?: string;
   activeSearchMatch?: ActiveSearchMatchInFile | null;
   onDiscardFile?: (path: string, status: string) => void;
+  /** Shows a file on its own: offered on a file too long to draw among many. */
+  onOpenFile?: (path: string) => void;
   autoExpandAll?: boolean;
   /** When set, auto-expand the PR comment thread on this line and scroll to it. */
   highlightCommentLine?: number | null;
@@ -218,6 +220,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
       searchQuery,
       activeSearchMatch,
       onDiscardFile,
+      onOpenFile,
       autoExpandAll,
       highlightCommentLine,
       onSendToClaude,
@@ -417,6 +420,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
                 answeredSearchMatch={answeredSearchMatch}
                 reservedHeight={reservedDiffHeight}
                 onHeightChange={boundsEditors ? setDrawnDiffHeight : undefined}
+                onOpenFile={onOpenFile}
               />
             ) : (
               <LegacyDiffBody

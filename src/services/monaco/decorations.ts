@@ -59,6 +59,27 @@ export function estimatedDiffHeight(file: Pick<DiffFile, "hunks">): number {
   return Math.min(MOST_ROWS, Math.max(FEWEST_ROWS, rows)) * ROW_HEIGHT_PX;
 }
 
+/** The most lines a card in a page of cards draws; a longer one shows a
+ *  notice instead. A card is as tall as what it draws, and the time WebKit
+ *  takes to remove a card grows faster than its height, with the page frozen
+ *  meanwhile: measured on wrapped lines, 80 ms at 1,000 lines, 0.4 s at
+ *  2,000, 2.5 s at 5,000, and over three minutes at 60,000. A file on its own
+ *  scrolls inside its editor, so it has no such limit. */
+export const MOST_LINES_IN_LIST = 1_000;
+
+/**
+ * How many lines a card in a page of cards draws: its hunks' lines (an added
+ * or deleted file's one hunk is the whole file), or the longer side's when
+ * the whole file is shown (`wholeFile`, else `null`).
+ */
+export function linesDrawnInList(
+  file: Pick<DiffFile, "hunks">,
+  wholeFile: { original: number; modified: number } | null,
+): number {
+  if (wholeFile) return Math.max(wholeFile.original, wholeFile.modified);
+  return file.hunks.reduce((lines, hunk) => lines + hunk.lines.length, 0);
+}
+
 /** Something under a line of a card's editors that a reader might type in. */
 export interface ZoneField {
   /** `editable` is any element with `contenteditable` on. */

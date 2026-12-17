@@ -8,6 +8,7 @@ import {
   FETCH_RETRY_MS,
   gitLineCount,
   isRenderable,
+  linesDrawnInList,
   modifiedLineForOriginal,
   resolveDiffContent,
   sideSource,
@@ -504,6 +505,33 @@ describe("estimatedDiffHeight", () => {
     expect(estimatedDiffHeight({ hunks: [hunk(198)] })).toBe(4000);
     expect(estimatedDiffHeight({ hunks: [hunk(16000)] })).toBe(4000);
     expect(estimatedDiffHeight({ hunks: Array.from({ length: 500 }, () => hunk(3)) })).toBe(4000);
+  });
+});
+
+describe("linesDrawnInList", () => {
+  const hunk = (lineCount: number): DiffFile["hunks"][number] => ({
+    header: "@@",
+    oldStart: 1,
+    newStart: 1,
+    lines: Array.from({ length: lineCount }, () => ({
+      lineType: "addition" as const,
+      content: "+a",
+      oldLineNumber: null,
+      newLineNumber: 1,
+    })),
+  });
+
+  it("counts the lines of every hunk", () => {
+    expect(linesDrawnInList({ hunks: [hunk(10), hunk(7)] }, null)).toBe(17);
+    expect(linesDrawnInList({ hunks: [] }, null)).toBe(0);
+  });
+
+  it("counts an added file's 60,000 lines (its one hunk is the whole file)", () => {
+    expect(linesDrawnInList({ hunks: [hunk(60_000)] }, null)).toBe(60_000);
+  });
+
+  it("counts the longer side when the whole file is shown", () => {
+    expect(linesDrawnInList({ hunks: [hunk(4)] }, { original: 12_000, modified: 12_003 })).toBe(12_003);
   });
 });
 

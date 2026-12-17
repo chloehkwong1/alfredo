@@ -451,6 +451,42 @@ try {
     const s17c = Math.round((Date.now() - t1) / 1000);
     pass("17c", "leaving the 3 MB file for the Committed limits.ts: the page answers within 5 s", alive2 && s17c <= 5, alive2 ? `${s17c} s` : "page frozen for 90 s");
   }
+  // 21 — a huge file in the all-files view: a notice, not a 2-million-pixel
+  // card (taking one down froze WebKit for minutes), and Open shows it alone.
+  if (untracked) {
+    await openFile(browser, "untracked_big.txt");
+    await key(browser, "Escape");
+    const card = await browser.waitUntil(
+      () => browser.execute(() => {
+        const row = [...document.querySelectorAll("[data-changes-scroller] > *")].find((c) => c.textContent.includes("untracked_big.txt"));
+        if (!row) return null;
+        row.scrollIntoView({ block: "start" });
+        return { notice: /Large file: [\d,]+ lines/.test(row.textContent), tallest: Math.max(0, ...[...document.querySelectorAll(".monaco-editor")].map((e) => e.offsetHeight)) };
+      }).then((r) => (r && r.notice ? r : false)),
+      { timeout: 15_000, interval: 500 },
+    ).catch(() => null);
+    const tallest = card ? card.tallest : await browser.execute(() => Math.max(0, ...[...document.querySelectorAll(".monaco-editor")].map((e) => e.offsetHeight))).catch(() => -1);
+    pass(21, "all-files view: the 60,000-line file shows a notice, no giant editor", !!card && tallest < 100_000, `tallest editor ${tallest}px`);
+    await clickText(browser, "limits.ts").catch(() => {});
+    const t2 = Date.now();
+    let alive3 = false;
+    await browser.setTimeout({ script: 10_000 });
+    while (!alive3 && Date.now() - t2 < 90_000) {
+      alive3 = await browser.execute(() => true).then(() => true, () => false);
+      if (!alive3) await browser.pause(1000);
+    }
+    const s21b = Math.round((Date.now() - t2) / 1000);
+    pass("21b", "all-files view, then a click on another file: the page answers within 5 s", alive3 && s21b <= 5, alive3 ? `${s21b} s` : "page frozen for 90 s");
+    if (alive3) {
+      await key(browser, "Escape");
+      await clickText(browser, "Open file", 15_000).catch(() => {});
+      const opened = await waitFor(browser, () => {
+        const ed = document.querySelector(".monaco-editor");
+        return ed && ed.offsetHeight < 2000 && ed.querySelectorAll(".line-insert").length > 5 ? 1 : 0;
+      }, 20_000);
+      pass("21c", "Open file shows the huge file on its own", !!opened);
+    }
+  }
   skip(5, "⌘C copies a code selection", "uses the system clipboard; left for you");
   skip(7, "split view old-side comment / inline above the block", "checked in the Chrome harness; synthetic hover on the left gutter not attempted here");
   skip(8, "PR thread reply / resolve", "needs a GitHub PR; the fixture repo has no remote");

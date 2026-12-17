@@ -594,6 +594,7 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
                     : null
                 }
                 onDiscardFile={viewMode === "changes" && isUncommitted ? handleDiscardFile : undefined}
+                onOpenFile={handleSelectFile}
                 highlightCommentLine={
                   highlightComment?.filePath === file.path ? highlightComment.line : null
                 }
