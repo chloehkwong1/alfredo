@@ -517,9 +517,15 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
               }
             />
           )}
-          <div className={monacoFills
-            ? "flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
-            : "flex-1 overflow-y-auto min-w-0"}>
+          {/* Marked while it is what scrolls the cards up and down: the Monaco
+              renderer finds it by the mark to bring a search match into view
+              (`useSearchHighlights`). */}
+          <div
+            data-changes-scroller={monacoFills ? undefined : ""}
+            className={monacoFills
+              ? "flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
+              : "flex-1 overflow-y-auto min-w-0"}
+          >
             {/* Uncommitted section header with Discard All */}
             {!focusedFilePath && viewMode === "changes" && uncommittedFiles.length > 0 && (
               <div className="flex items-center gap-2 px-3 py-1.5 bg-bg-secondary border-b border-border-default">

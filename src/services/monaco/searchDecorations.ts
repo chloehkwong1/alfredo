@@ -1,4 +1,5 @@
 import type { DiffFile, DiffViewMode } from "../../types";
+import type { SurfaceKind } from "./decorations";
 import type { DeletedBlock, HunkLineIndex } from "./hunkLines";
 import type { ZoneEditor } from "./zonePlacement";
 
@@ -13,11 +14,20 @@ export interface SearchRange {
   active: boolean;
 }
 
+/** A block of deleted lines that holds a hit. */
+export interface DeletedBlockHits {
+  block: DeletedBlock;
+  /** Old-side numbers of the block's lines that hold a hit, top down. */
+  hitOldLines: number[];
+  /** The one of them the active match is on; `null` when it is on none. */
+  activeOldLine: number | null;
+}
+
 export interface SearchPlan {
   ranges: SearchRange[];
   /** Inline view of a changed file only: the blocks of deleted lines that
    *  hold a hit, from the top of the file down. */
-  deletedBlocks: { block: DeletedBlock; active: boolean }[];
+  deletedBlocks: DeletedBlockHits[];
   /** Where the active match is; `null` when it is in another file. */
   reveal: { editor: ZoneEditor; lineNumber: number } | { block: DeletedBlock } | null;
 }
@@ -39,7 +49,8 @@ const BYTE_ORDER_MARK = 0xfeff;
  * deleted line is on the old side's editor at its old number, where the old
  * side has one: split view, and a deleted file's one editor. Inline view of a
  * changed file draws deleted lines as blocks inside the new side's editor,
- * where nothing can be highlighted: the block is listed instead.
+ * where nothing can be highlighted: the block is listed instead, with its
+ * lines that hold a hit.
  *
  * `active` is the match the reader is on, by hunk and line as the search bar
  * numbers them, or `null` when it is in another file. Its line is where to
@@ -50,7 +61,7 @@ export function planSearch(
   index: HunkLineIndex,
   query: string,
   active: { hunkIndex: number; lineIndex: number } | null,
-  surfaceKind: "diff" | "modified-only" | "original-only",
+  surfaceKind: SurfaceKind,
   viewMode: DiffViewMode,
 ): SearchPlan {
   const plan: SearchPlan = { ranges: [], deletedBlocks: [], reveal: null };
@@ -77,12 +88,13 @@ export function planSearch(
         const block = index.deletedBlocks[blockAt];
         if (isActive) plan.reveal = { block };
         if (firstHit === -1) return;
-        const marked = plan.deletedBlocks[plan.deletedBlocks.length - 1];
-        if (marked?.block === block) {
-          marked.active ||= isActive;
-        } else {
-          plan.deletedBlocks.push({ block, active: isActive });
+        let hits = plan.deletedBlocks[plan.deletedBlocks.length - 1];
+        if (hits?.block !== block) {
+          hits = { block, hitOldLines: [], activeOldLine: null };
+          plan.deletedBlocks.push(hits);
         }
+        hits.hitOldLines.push(lineNumber);
+        if (isActive) hits.activeOldLine = lineNumber;
         return;
       }
 

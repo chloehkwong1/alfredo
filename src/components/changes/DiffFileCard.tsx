@@ -6,6 +6,7 @@ import { UnifiedDiffBody } from "./UnifiedDiffBody";
 import { SplitDiffBody } from "./SplitDiffBody";
 import { MonacoDiffBody } from "./MonacoDiffBody";
 import type { ChangeNavigator } from "./MonacoDiffBody";
+import { searchMatchKey } from "./monaco/useSearchHighlights";
 import { useMonacoDiffEnabled } from "../../services/monaco/renderer";
 import type { DiffLayout } from "../../services/monaco/renderer";
 import { useDiffContent } from "../../hooks/useDiffContent";
@@ -296,6 +297,20 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
       return () => observer.disconnect();
     }, [hasBeenVisible]);
 
+    // The Monaco renderer brings the search bar's active match into view once
+    // (`useSearchHighlights`). Which match that was is kept here, not with the
+    // editors: a card collapsed and opened again mounts new ones, and they
+    // must not scroll the page a second time. A match that becomes active
+    // while this card has never been near the view counts as answered too:
+    // its editors mount when the reader scrolls to the card, and scrolling to
+    // the match then would take the page from under them.
+    const answeredSearchMatch = useRef<string | null>(null);
+    const activeSearchKey = activeSearchMatch ? searchMatchKey(activeSearchMatch) : null;
+    useEffect(() => {
+      if (activeSearchKey === null) answeredSearchMatch.current = null;
+      else if (!hasBeenVisible) answeredSearchMatch.current = activeSearchKey;
+    }, [activeSearchKey, hasBeenVisible]);
+
     const showsDiff = expanded && hasBeenVisible && (!supportsRendered || fileViewMode === "diff");
     // Sides over 1 MB are fetched only once the Monaco editor will draw them.
     const diffContent = useDiffContent(file, repoPath, monacoEnabled && showsDiff);
@@ -398,6 +413,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
                 prNumber={prNumber}
                 searchQuery={searchQuery}
                 activeSearchMatch={activeSearchMatch}
+                answeredSearchMatch={answeredSearchMatch}
               />
             ) : (
               <LegacyDiffBody

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DiffFile, DiffHunk, DiffLine } from "../../types";
+import type { SurfaceKind } from "./decorations";
 import { buildHunkLineIndex } from "./hunkLines";
 import { planSearch } from "./searchDecorations";
 import type { SearchPlan } from "./searchDecorations";
@@ -40,7 +41,7 @@ function plan(
   query: string,
   options: {
     active?: Active;
-    surfaceKind?: "diff" | "modified-only" | "original-only";
+    surfaceKind?: SurfaceKind;
     viewMode?: "inline" | "side-by-side";
   } = {},
 ): SearchPlan {
@@ -163,24 +164,40 @@ describe("planSearch", () => {
       expect(found.reveal).toEqual({ editor: "original", lineNumber: 12 });
     });
 
-    it("marks the block of deleted lines it is in, in inline view", () => {
+    it("is listed with the block of deleted lines it is in, in inline view", () => {
       const found = plan(replacement, "done", { viewMode: "inline", active: { hunkIndex: 0, lineIndex: 2 } });
       const block = { firstOldLine: 11, lastOldLine: 12, afterNewLine: 10 };
       expect(found.ranges).toEqual([]);
-      expect(found.deletedBlocks).toEqual([{ block, active: true }]);
+      expect(found.deletedBlocks).toEqual([{ block, hitOldLines: [12], activeOldLine: 12 }]);
       expect(found.reveal).toEqual({ block });
     });
 
-    it("marks a block once however many hits it holds, and only blocks with a hit", () => {
+    it("lists a block once with every line that holds a hit, and only blocks with a hit", () => {
       const file = fileWith([
         hunk(1, 1, [del(1, "foo one"), del(2, "foo two"), ctx(3, 1, "keep")]),
         hunk(20, 18, [del(20, "nothing here"), ctx(21, 18, "keep"), del(22, "foo three")]),
       ]);
       const found = plan(file, "foo", { viewMode: "inline", active: { hunkIndex: 1, lineIndex: 2 } });
       expect(found.deletedBlocks).toEqual([
-        { block: { firstOldLine: 1, lastOldLine: 2, afterNewLine: 0 }, active: false },
-        { block: { firstOldLine: 22, lastOldLine: 22, afterNewLine: 18 }, active: true },
+        { block: { firstOldLine: 1, lastOldLine: 2, afterNewLine: 0 }, hitOldLines: [1, 2], activeOldLine: null },
+        { block: { firstOldLine: 22, lastOldLine: 22, afterNewLine: 18 }, hitOldLines: [22], activeOldLine: 22 },
       ]);
+    });
+
+    it("names the line of a block the active match is on, which moves with the match", () => {
+      const file = fileWith([hunk(1, 1, [del(1, "foo one"), del(2, "bar"), del(3, "foo three"), ctx(4, 1, "keep")])]);
+      const block = { firstOldLine: 1, lastOldLine: 3, afterNewLine: 0 };
+      const onFirst = plan(file, "foo", { viewMode: "inline", active: { hunkIndex: 0, lineIndex: 0 } });
+      const onLast = plan(file, "foo", { viewMode: "inline", active: { hunkIndex: 0, lineIndex: 2 } });
+      expect(onFirst.deletedBlocks).toEqual([{ block, hitOldLines: [1, 3], activeOldLine: 1 }]);
+      expect(onLast.deletedBlocks).toEqual([{ block, hitOldLines: [1, 3], activeOldLine: 3 }]);
+      expect(onLast.reveal).toEqual({ block });
+    });
+
+    it("is revealed by its block when it only matches with the line's diff prefix, in inline view", () => {
+      const found = plan(replacement, "-return", { viewMode: "inline", active: { hunkIndex: 0, lineIndex: 1 } });
+      expect(found.deletedBlocks).toEqual([]);
+      expect(found.reveal).toEqual({ block: { firstOldLine: 11, lastOldLine: 12, afterNewLine: 10 } });
     });
 
     it("still draws the hits on the lines around the block, in inline view", () => {

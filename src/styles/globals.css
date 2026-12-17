@@ -434,11 +434,11 @@ html[data-theme="everforest-light"] .dot-glow-error { box-shadow: 0 0 6px 1px co
   border-radius: 1px;
 }
 /* A block of deleted lines in inline view takes no highlight: the old line
-   numbers beside a block that holds a match are tinted instead. */
-.monaco-editor .margin-view-overlays .alfredo-monaco-search-block {
+   number beside a deleted line that holds a match is tinted instead. */
+.monaco-editor .margin-view-overlays .alfredo-monaco-search-deleted-line {
   background-color: var(--search-match);
 }
-.monaco-editor .margin-view-overlays .alfredo-monaco-search-block-active {
+.monaco-editor .margin-view-overlays .alfredo-monaco-search-deleted-line-active {
   background-color: var(--search-match-active);
 }
 

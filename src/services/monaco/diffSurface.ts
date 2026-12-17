@@ -173,6 +173,11 @@ export function mountDiffEditor(
     renderIndicators: false,
     renderMarginRevertIcon: false,
     diffAlgorithm: "advanced",
+    // A change of the white space at the ends of a line is a change: git's
+    // hunks list it, and in Ruby, YAML or Python it is one. Left on (the
+    // default), Monaco would call such lines unchanged, draw them without a
+    // tint and fold them away.
+    ignoreTrimWhitespace: false,
     // Without these, Monaco silently bails on large diffs (default
     // maxComputationTime is 5s, maxFileSize is 50MB) and falls back to
     // "no diff" — which leaves hideUnchangedRegions with nothing to

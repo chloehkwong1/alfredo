@@ -67,6 +67,9 @@ export interface MonacoDiffBodyProps {
   /** The match the reader is on when it is in this file, by hunk and line:
    *  it is highlighted more strongly and brought into view. */
   activeSearchMatch?: { hunkIndex: number; lineIndex: number } | null;
+  /** Holds the active match that has been brought into view. The card owns
+   *  it, so that it outlives these editors (`useSearchHighlights`). */
+  answeredSearchMatch: React.MutableRefObject<string | null>;
 }
 
 // What ends a line in a Monaco model.
@@ -131,6 +134,7 @@ export function MonacoDiffBody({
   prNumber,
   searchQuery = "",
   activeSearchMatch = null,
+  answeredSearchMatch,
 }: MonacoDiffBodyProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   // The mounted editors: `null` until Monaco has loaded, and again once they
@@ -284,6 +288,7 @@ export function MonacoDiffBody({
     layout,
     searchQuery,
     activeSearchMatch,
+    answeredSearchMatch,
   });
 
   if (content.status === "loading") {

@@ -21,9 +21,10 @@ export function isRenderable(
  * What a file is drawn as: an added or deleted file has one side, so it gets
  * one editor holding that side; every other file gets the two-sided diff.
  */
-export function surfaceKindFor(
-  status: DiffFile["status"],
-): "diff" | "modified-only" | "original-only" {
+export type SurfaceKind = "diff" | "modified-only" | "original-only";
+
+/** What a file with that status is drawn as. */
+export function surfaceKindFor(status: DiffFile["status"]): SurfaceKind {
   if (status === "added") return "modified-only";
   if (status === "deleted") return "original-only";
   return "diff";

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { editor } from "monaco-editor";
 import type { DiffFile } from "../../../types";
+import type { SurfaceKind } from "../../../services/monaco/decorations";
 import { afterFirstDiff } from "../../../services/monaco/diffSurface";
 import type { DiffSurface, MonacoDiffMode } from "../../../services/monaco/diffSurface";
 import type { HunkLineIndex } from "../../../services/monaco/hunkLines";
@@ -13,7 +14,7 @@ import type { ZoneEditor } from "../../../services/monaco/zonePlacement";
 export interface SearchHighlightOptions {
   file: DiffFile;
   hunkLines: HunkLineIndex;
-  surfaceKind: "diff" | "modified-only" | "original-only";
+  surfaceKind: SurfaceKind;
   viewMode: MonacoDiffMode;
   layout: DiffLayout;
   /** What is in the search bar, as it is typed. */
@@ -21,6 +22,15 @@ export interface SearchHighlightOptions {
   /** The match the reader is on, by hunk and line as the search bar numbers
    *  them; `null` when it is in another file. */
   activeSearchMatch: { hunkIndex: number; lineIndex: number } | null;
+  /** Holds the active match that has been brought into view, by its
+   *  `searchMatchKey`. Owned by what outlives the editors (the file's card),
+   *  so that new editors for the same match do not scroll to it again. */
+  answeredSearchMatch: React.MutableRefObject<string | null>;
+}
+
+/** Names a match among its file's matches. */
+export function searchMatchKey(match: { hunkIndex: number; lineIndex: number }): string {
+  return `${match.hunkIndex}:${match.lineIndex}`;
 }
 
 // A match and the match the reader is on; styled in `globals.css` with the
@@ -44,13 +54,14 @@ const ACTIVE_MATCH: editor.IModelDecorationOptions = {
 // (`diffEditorWidget.js`, the inline branch of the layout), and each deleted
 // line's number in it is level with that line in the block
 // (`diffEditorViewZones.js` pads the old side where a deleted line wraps). So
-// a block that holds a match is marked on its old line numbers: decorations
-// on the old side's model, which a new diff and a change of view leave alone.
-const BLOCK_WITH_MATCH: editor.IModelDecorationOptions = {
-  marginClassName: "alfredo-monaco-search-block",
+// a deleted line that holds a match is marked on its old line number: a
+// decoration on the old side's model, which a new diff and a change of view
+// leave alone.
+const DELETED_LINE_WITH_MATCH: editor.IModelDecorationOptions = {
+  marginClassName: "alfredo-monaco-search-deleted-line",
 };
-const BLOCK_WITH_ACTIVE_MATCH: editor.IModelDecorationOptions = {
-  marginClassName: "alfredo-monaco-search-block-active",
+const DELETED_LINE_WITH_ACTIVE_MATCH: editor.IModelDecorationOptions = {
+  marginClassName: "alfredo-monaco-search-deleted-line-active",
 };
 
 /** What the plan draws in one side's editor. */
@@ -69,11 +80,13 @@ function decorationsOn(side: ZoneEditor, plan: SearchPlan): editor.IModelDeltaDe
     });
   }
   if (side === "original") {
-    for (const { block, active } of plan.deletedBlocks) {
-      decorations.push({
-        range: { startLineNumber: block.firstOldLine, startColumn: 1, endLineNumber: block.lastOldLine, endColumn: 1 },
-        options: active ? BLOCK_WITH_ACTIVE_MATCH : BLOCK_WITH_MATCH,
-      });
+    for (const { hitOldLines, activeOldLine } of plan.deletedBlocks) {
+      for (const line of hitOldLines) {
+        decorations.push({
+          range: { startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: 1 },
+          options: line === activeOldLine ? DELETED_LINE_WITH_ACTIVE_MATCH : DELETED_LINE_WITH_MATCH,
+        });
+      }
     }
   }
   return decorations;
@@ -143,63 +156,98 @@ function useSideDecorations(
   }, [side, decorations]);
 }
 
-/** The element whose scrolling moves `node` up and down the page, if there is one. */
-function pageScroller(node: HTMLElement): HTMLElement | null {
-  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
-    const { overflowY } = getComputedStyle(parent);
-    if ((overflowY === "auto" || overflowY === "scroll") && parent.scrollHeight > parent.clientHeight) {
-      return parent;
-    }
-  }
-  return null;
+/** Rows of an editor's text, in pixels from the start of the text. */
+interface Rows {
+  top: number;
+  bottom: number;
 }
 
+// The stacked layout's reveal follows the match for up to this many frames
+// (half a second at 60 a second), and stops once nothing has moved for this
+// many frames in a row. One still frame is not enough: a zone's height, an
+// editor's and a card's each reach the page a frame or more after what
+// caused them.
+const FRAMES_TO_SETTLE = 30;
+const FRAMES_STILL = 3;
+
 /**
- * The stacked layout: scrolls the page so that part of an editor's text
- * shows, in the middle of the page's view when it fits, from its top when it
- * is taller. `top` and `bottom` are in pixels from the start of the editor's
- * text, which is where its element starts: an editor as tall as its text
- * does not scroll itself.
+ * The stacked layout: scrolls the page of cards so that rows of an editor's
+ * text show, in the middle of the page's view when they fit, from their top
+ * when they are taller, and keeps them there until the page has settled. A
+ * card that has just opened is still finding its height, and the cards the
+ * scroll brings near the view mount their editors; until then the page may
+ * be too short to scroll as far as asked, and the rows move after it has.
+ *
+ * `rows` is measured again on every frame. The editor's text starts where
+ * its element does: an editor as tall as its text does not scroll itself.
  */
-function showInPage(side: editor.ICodeEditor, top: number, bottom: number): void {
+function settleInPage(
+  side: editor.ICodeEditor,
+  rows: () => Rows,
+  onNextFrame: (step: () => void) => void,
+): void {
   const host = side.getDomNode();
-  const page = host && pageScroller(host);
+  // The element that scrolls the cards, which `ChangesView` marks. Not found
+  // by its overflow: a card's body scrolls sideways, which makes it count as
+  // one that scrolls up and down too.
+  const page = host?.closest<HTMLElement>("[data-changes-scroller]");
   if (!host || !page) return;
-  // Where the editor's text starts in what the page scrolls.
-  const textStart = host.getBoundingClientRect().top
-    - (page.getBoundingClientRect().top + page.clientTop) + page.scrollTop;
-  page.scrollTop = scrollTopToShow(textStart + top, textStart + bottom, page.clientHeight);
+
+  let last: { rowsStart: number; pageHeight: number } | null = null;
+  let stillFrames = 0;
+  const centre = (framesLeft: number) => {
+    const { top, bottom } = rows();
+    // Where the editor's text starts in what the page scrolls.
+    const textStart = host.getBoundingClientRect().top
+      - (page.getBoundingClientRect().top + page.clientTop) + page.scrollTop;
+    const now = { rowsStart: Math.round(textStart + top), pageHeight: page.scrollHeight };
+    stillFrames = last?.rowsStart === now.rowsStart && last.pageHeight === now.pageHeight ? stillFrames + 1 : 0;
+    last = now;
+    page.scrollTop = scrollTopToShow(textStart + top, textStart + bottom, page.clientHeight);
+    if (framesLeft > 0 && stillFrames < FRAMES_STILL) onNextFrame(() => centre(framesLeft - 1));
+  };
+  centre(FRAMES_TO_SETTLE);
 }
 
 /**
  * Brings the active match into view. In the fill layout the editor scrolls:
  * a line to its middle, and sideways to the match where lines do not wrap; a
- * block of deleted lines by way of the old side's editor, which is level
- * with the block and scrolls together with the new side's, to its middle, or
- * to its top when the block is taller than the editor. In the stacked layout
- * the page scrolls instead, and the editor is left alone: asked to scroll
- * while it is not yet as tall as text that has just grown, it would, and
- * then move back.
+ * deleted line of inline view by way of the old side's editor, which is level
+ * with the block the line is drawn in and scrolls together with the new
+ * side's. In the stacked layout the page scrolls instead (`settleInPage`),
+ * and the editor is left alone: asked to scroll while it is not yet as tall
+ * as text that has just grown, it would, and then move back.
  *
- * A hunk line can be folded away: Monaco's diff ignores a change of the
- * white space at the ends of a line (`ignoreTrimWhitespace`), so lines git
- * calls changed can be in the middle of what Monaco calls unchanged. The fold
- * is opened as far as the match first.
+ * A fold over the match is opened as far as the match first. Monaco works out
+ * its own diff, which need not agree with git's hunks line for line, so a
+ * hunk line is not certain to be outside every fold.
  */
-function showActiveMatch(surface: DiffSurface, layout: DiffLayout, plan: SearchPlan): void {
+function showActiveMatch(
+  surface: DiffSurface,
+  layout: DiffLayout,
+  plan: SearchPlan,
+  onNextFrame: (step: () => void) => void,
+): void {
   const target = plan.reveal;
   if (!target) return;
 
   if ("block" in target) {
     const oldSide = surface.original;
     if (!oldSide) return;
-    const { firstOldLine, lastOldLine } = target.block;
-    surface.revealLine("original", firstOldLine);
-    const top = oldSide.getTopForLineNumber(firstOldLine);
-    const bottom = oldSide.getBottomForLineNumber(lastOldLine);
+    // The deleted line the match is on. A match that marks no line (it counts
+    // the line's diff prefix) is shown by the whole block.
+    const hitLine = plan.deletedBlocks.find((hits) => hits.block === target.block)?.activeOldLine;
+    const firstLine = hitLine ?? target.block.firstOldLine;
+    const lastLine = hitLine ?? target.block.lastOldLine;
+    surface.revealLine("original", firstLine);
+    const rows = () => ({
+      top: oldSide.getTopForLineNumber(firstLine),
+      bottom: oldSide.getBottomForLineNumber(lastLine),
+    });
     if (layout === "stacked") {
-      showInPage(oldSide, top, bottom);
+      settleInPage(oldSide, rows, onNextFrame);
     } else {
+      const { top, bottom } = rows();
       const { height, horizontalScrollbarHeight } = oldSide.getLayoutInfo();
       oldSide.setScrollTop(scrollTopToShow(top, bottom, height - horizontalScrollbarHeight));
     }
@@ -215,9 +263,11 @@ function showActiveMatch(surface: DiffSurface, layout: DiffLayout, plan: SearchP
   const firstHit = plan.ranges.find((range) => range.active);
   const startColumn = firstHit?.startColumn ?? 1;
   if (layout === "stacked") {
-    // The row of a wrapped line that the match starts on.
-    const top = side.getTopForPosition(lineNumber, startColumn);
-    showInPage(side, top, top + side.getLineHeightForPosition({ lineNumber, column: startColumn }));
+    settleInPage(side, () => {
+      // The row of a wrapped line that the match starts on.
+      const top = side.getTopForPosition(lineNumber, startColumn);
+      return { top, bottom: top + side.getLineHeightForPosition({ lineNumber, column: startColumn }) };
+    }, onNextFrame);
   } else {
     side.revealRangeInCenter({
       startLineNumber: lineNumber,
@@ -236,16 +286,27 @@ function showActiveMatch(surface: DiffSurface, layout: DiffLayout, plan: SearchP
  * side; one on a deleted line is highlighted on the old side where that has
  * an editor to itself (split view, a deleted file). Inline view of a changed
  * file shows deleted lines in blocks that take no highlight: the old line
- * numbers beside a block that holds a match are tinted instead. The match
- * the reader is on, or the block that holds it, has the stronger colour.
+ * number beside a deleted line that holds a match is tinted instead. The
+ * match the reader is on has the stronger colour, whichever way it is drawn.
  *
  * The active match is brought into view once each time it becomes another
- * match, and once more by a new set of editors: a card the search bar has
- * just opened mounts its editors a moment later. A refresh of the diff
- * brings nothing into view.
+ * match: by the editors there are then, or by the first there are after it
+ * (a card the search bar has just opened mounts its editors a moment
+ * later). `answeredSearchMatch` remembers that it has been, so editors that
+ * mount for the same match later scroll nothing, and neither does a refresh
+ * of the diff.
  */
 export function useSearchHighlights(surface: DiffSurface | null, options: SearchHighlightOptions): void {
-  const { file, hunkLines, surfaceKind, viewMode, layout, searchQuery, activeSearchMatch } = options;
+  const {
+    file,
+    hunkLines,
+    surfaceKind,
+    viewMode,
+    layout,
+    searchQuery,
+    activeSearchMatch,
+    answeredSearchMatch,
+  } = options;
   // The match comes as a new object on every render of the list of files.
   const activeHunk = activeSearchMatch?.hunkIndex;
   const activeLine = activeSearchMatch?.lineIndex;
@@ -273,17 +334,22 @@ export function useSearchHighlights(surface: DiffSurface | null, options: Search
     latestPlan.current = plan;
   });
 
+  const request = activeSearchMatch ? searchMatchKey(activeSearchMatch) : null;
   useEffect(() => {
-    if (!surface || activeHunk === undefined || activeLine === undefined) return;
+    if (!surface || request === null || answeredSearchMatch.current === request) return;
     let frame = 0;
+    const onNextFrame = (step: () => void) => {
+      frame = requestAnimationFrame(step);
+    };
     // On the next frame, not now: by then Monaco has folded the unchanged
     // lines of a diff it has just worked out and placed its own zones.
-    const stopWaiting = afterFirstDiff(surface, () => {
-      frame = requestAnimationFrame(() => showActiveMatch(surface, layout, latestPlan.current));
-    });
+    const stopWaiting = afterFirstDiff(surface, () => onNextFrame(() => {
+      answeredSearchMatch.current = request;
+      showActiveMatch(surface, layout, latestPlan.current, onNextFrame);
+    }));
     return () => {
       stopWaiting();
       cancelAnimationFrame(frame);
     };
-  }, [surface, layout, activeHunk, activeLine]);
+  }, [surface, layout, request, answeredSearchMatch]);
 }

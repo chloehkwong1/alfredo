@@ -1,4 +1,5 @@
 import type { DiffViewMode } from "../../types";
+import type { SurfaceKind } from "./decorations";
 import { deletedBlockFor } from "./hunkLines";
 import type { HunkLineIndex } from "./hunkLines";
 
@@ -33,7 +34,7 @@ function placeLine(
   side: string,
   line: number,
   index: HunkLineIndex,
-  surfaceKind: "diff" | "modified-only" | "original-only",
+  surfaceKind: SurfaceKind,
   viewMode: DiffViewMode,
   lineCounts: { original: number; modified: number },
 ): Placement | null {
@@ -79,7 +80,7 @@ function placeLine(
 export function placeLineItems<T>(
   byLine: ReadonlyMap<string, T[]>,
   index: HunkLineIndex,
-  surfaceKind: "diff" | "modified-only" | "original-only",
+  surfaceKind: SurfaceKind,
   viewMode: DiffViewMode,
   lineCounts: { original: number; modified: number },
 ): PlacedGroup<T>[] {
