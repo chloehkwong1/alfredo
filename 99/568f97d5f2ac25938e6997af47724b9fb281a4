@@ -1,0 +1,44 @@
+src/services/monaco/keybindings.test.ts
+  s_1a8626c48e4dac::t_78588535e34043 1-41
+src/components/changes/ChangesView.tsx
+  s_1a8626c48e4dac::t_20613b730b3ba9 13
+  s_1a8626c48e4dac::t_b7c1568dfdf41b 344
+src/services/monaco/loader.ts
+  s_1a8626c48e4dac::t_474e863eb10bf1 9-10
+  s_1a8626c48e4dac::t_5062ff23bc5e45 11
+  s_1a8626c48e4dac::t_05a65b63dd5208 50-63
+  s_1a8626c48e4dac::t_3f9d05414c4f90 94-127,130-144,157,160-162,164-174
+  s_1a8626c48e4dac::t_a4aff00d9775ce 145-156
+  s_1a8626c48e4dac::t_f81e27c6c7dd26 128-129
+src/lib/typingTarget.ts
+  s_1a8626c48e4dac::t_af6316994b83d9 1-16
+src/hooks/useDiffSearch.ts
+  s_1a8626c48e4dac::t_fe133be632f844 4
+  s_1a8626c48e4dac::t_0e1c3d1ceec599 103
+src/components/sidebar/Sidebar.tsx
+  s_1a8626c48e4dac::t_01c8441f8992ac 422
+  s_1a8626c48e4dac::t_96ece71d9bf921 34
+src/services/monaco/keybindings.ts
+  s_1a8626c48e4dac::t_a231382579eeb7 1-23
+src/lib/typingTarget.test.ts
+  s_1a8626c48e4dac::t_5d8d56565677fe 1-59
+src/hooks/useFileNavigation.ts
+  s_1a8626c48e4dac::t_eb5f2a9b1587d1 73
+  s_1a8626c48e4dac::t_882ec6807c2bb4 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "99568f97d5f2ac25938e6997af47724b9fb281a4",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
