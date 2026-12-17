@@ -10,6 +10,7 @@ import { useChangesData } from "../../hooks/useChangesData";
 import { useGitUser } from "../../hooks/useGitUser";
 import { useFileNavigation } from "../../hooks/useFileNavigation";
 import { useDiffSearch } from "../../hooks/useDiffSearch";
+import { isTypingTarget } from "../../lib/typingTarget";
 import { useLayoutStore } from "../../stores/layoutStore";
 import { useMonacoDiffEnabled } from "../../services/monaco/renderer";
 import type { DiffLayout } from "../../services/monaco/renderer";
@@ -340,8 +341,7 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
     if (selectedCommitIndex >= commits.length) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (isTypingTarget(e.target)) return;
       if (e.key === "j" && selectedCommitIndex! > 0) {
         e.preventDefault();
         handleSelectCommit(selectedCommitIndex! - 1);

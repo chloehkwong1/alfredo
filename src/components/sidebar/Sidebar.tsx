@@ -31,6 +31,7 @@ import { stopServerAndReleasePort } from "../../services/portReclaim";
 import { bulkMoveToColumn, bulkArchive, undoBulkMove } from "../../services/bulkWorktreeActions";
 import { sortColumnWorktrees, type WorktreeOrderMap } from "../../lib/worktreeOrder";
 import { isVisibleWorktree } from "../../lib/worktreeVisibility";
+import { isTypingTarget } from "../../lib/typingTarget";
 import { LifecycleNudge } from "./LifecycleNudge";
 import { columnLabel, visibleColumnOrder } from "./StatusGroup";
 import { useToastStore } from "../../stores/toastStore";
@@ -418,13 +419,7 @@ function Sidebar({
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      const tag = (document.activeElement as HTMLElement)?.tagName;
-      if (
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        (document.activeElement as HTMLElement)?.isContentEditable
-      )
-        return;
+      if (isTypingTarget(document.activeElement)) return;
 
       if ((document.activeElement as HTMLElement)?.closest?.('.xterm')) return;
 

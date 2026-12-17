@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DiffFile } from "../types";
+import { isTypingTarget } from "../lib/typingTarget";
 
 const AUTO_COLLAPSE_THRESHOLD = 15;
 
@@ -69,8 +70,7 @@ export function useFileNavigation(displayFiles: DiffFile[], viewMode: string) {
   // Keyboard shortcuts: ]/n next file, [/p prev file, x toggle collapse, Escape exit focused mode
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (isTypingTarget(e.target)) return;
 
       if (e.key === "Escape" && focusedFilePath) {
         e.preventDefault();

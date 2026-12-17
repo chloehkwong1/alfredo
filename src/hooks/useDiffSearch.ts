@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DiffFile } from "../types";
 import { useLayoutStore } from "../stores/layoutStore";
+import { isTypingTarget } from "../lib/typingTarget";
 
 export interface SearchMatch {
   filePath: string;
@@ -95,14 +96,11 @@ export function useDiffSearch(
       const isEscape = e.key === "Escape";
       const isEnter = e.key === "Enter";
 
-      const tag = (e.target as HTMLElement)?.tagName;
-      const isInput = tag === "INPUT" || tag === "TEXTAREA";
-
       // Only the active pane in this worktree should claim Cmd+F / "/".
       const activePaneId = useLayoutStore.getState().activePaneId[worktreeId];
       const isActivePane = activePaneId === paneId;
 
-      if ((isCmdF && isActivePane) || (isSlash && !isInput && isActivePane)) {
+      if ((isCmdF && isActivePane) || (isSlash && !isTypingTarget(e.target) && isActivePane)) {
         e.preventDefault();
         e.stopPropagation();
         setSearchOpen(true);
