@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import type { editor } from "monaco-editor";
 import { afterFirstDiff } from "../../../services/monaco/diffSurface";
 import type { DiffSurface } from "../../../services/monaco/diffSurface";
@@ -43,6 +43,19 @@ function showLineAndZone(side: editor.ICodeEditor, line: number, node: HTMLEleme
   side.setScrollTop(scrollTopToShow(top, zoneTop + zone.height, height - horizontalScrollbarHeight));
 }
 
+/** A jump to what is in a zone. */
+export interface ZoneJump {
+  /** Names the jump: each new value is answered once. `null` asks for nothing. */
+  request: number | null;
+  /** Holds the request that has been answered. Owned by what outlives the
+   *  editors (the file's card, which also clears it when the request goes),
+   *  so that new editors for the same jump do not scroll to it again. */
+  answered: React.MutableRefObject<number | null>;
+  /** The zone to show, and its element once it is drawn. */
+  zone: LineZone | null;
+  node: HTMLElement | undefined;
+}
+
 /**
  * Brings a zone into view when the reader jumps to what is in it. In the
  * fill layout the editor scrolls to the zone's line and the zone
@@ -50,30 +63,21 @@ function showLineAndZone(side: editor.ICodeEditor, line: number, node: HTMLEleme
  * its middle. Either way it waits until the zone is as tall as its content:
  * before that, where things are is not where they will be.
  *
- * `request` names the jump: each new value is answered once, when `zone` and
- * its element `node` are there, and not again when the diff refreshes. `null`
- * asks for nothing. A new set of editors answers the same jump again.
+ * A jump is answered once, when its zone and the zone's element are there:
+ * not again when the diff refreshes, and not by the editors that mount when
+ * the card is closed and opened again, shows its diff again after the
+ * rendered file, or changes layout.
  */
-export function useZoneReveal(
-  surface: DiffSurface | null,
-  layout: DiffLayout,
-  request: number | null,
-  zone: LineZone | null,
-  node: HTMLElement | undefined,
-): void {
-  const answered = useRef<{ surface: DiffSurface; request: number } | null>(null);
+export function useZoneReveal(surface: DiffSurface | null, layout: DiffLayout, jump: ZoneJump): void {
+  const { request, answered, zone, node } = jump;
   const editor = zone?.editor;
   const line = zone?.afterLineNumber;
 
   useEffect(() => {
-    if (request === null) {
-      answered.current = null;
-      return;
-    }
+    if (request === null || answered.current === request) return;
     if (!surface || editor === undefined || line === undefined || !node) return;
     const side = surface[editor];
     if (!side) return;
-    if (answered.current?.surface === surface && answered.current.request === request) return;
 
     let frame = 0;
     const onNextFrame = (step: () => void) => {
@@ -85,7 +89,7 @@ export function useZoneReveal(
         showWhenFitted(framesLeft - 1);
         return;
       }
-      answered.current = { surface, request };
+      answered.current = request;
       if (layout === "stacked") {
         node.scrollIntoView({ block: "center" });
       } else if (node.offsetParent !== null) {
@@ -111,5 +115,5 @@ export function useZoneReveal(
       stopWaiting();
       cancelAnimationFrame(frame);
     };
-  }, [surface, layout, request, editor, line, node]);
+  }, [surface, layout, request, answered, editor, line, node]);
 }

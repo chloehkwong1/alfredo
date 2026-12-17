@@ -435,24 +435,33 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
   const layout: DiffLayout = filesToRender.length === 1 && focusedFilePath ? "fill" : "stacked";
   const monacoFills = useMonacoDiffEnabled(layout) && layout === "fill";
 
-  const changeNavRef = useRef<ChangeNavigator | null>(null);
-  const navigateChange = useCallback<ChangeNavigator>((dir) => changeNavRef.current?.(dir), []);
+  // The way to step through the focused file's changes, while there are any
+  // to step through: Monaco draws its diff. `null` for an added or deleted
+  // file, a collapsed card, a markdown file shown rendered and a file that
+  // cannot be drawn. In state, so that the toolbar's arrows come and go with it.
+  const [changeNavigator, setChangeNavigator] = useState<ChangeNavigator | null>(null);
+  const registerChangeNavigator = useCallback(
+    // Wrapped: handed a function, a state setter calls it for the next state.
+    (navigator: ChangeNavigator | null) => setChangeNavigator(() => navigator),
+    [],
+  );
 
   // F7 / Shift+F7 go to the next / previous change. On window and gated by
   // activePaneId, like the search keys in useDiffSearch: the key works with
   // focus in the editor or anywhere else, but only for the active pane.
   // Monaco's own F7 commands are unbound in the loader, so the key gets here.
+  // With no changes to step through the key is left alone.
   useEffect(() => {
-    if (!monacoFills) return;
+    if (!changeNavigator) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key !== "F7" || e.metaKey || e.ctrlKey || e.altKey) return;
       if (useLayoutStore.getState().activePaneId[worktreeId] !== paneId) return;
       e.preventDefault();
-      navigateChange(e.shiftKey ? "previous" : "next");
+      changeNavigator?.(e.shiftKey ? "previous" : "next");
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [monacoFills, navigateChange, worktreeId, paneId]);
+  }, [changeNavigator, worktreeId, paneId]);
 
   const activeCommitHash =
     viewMode === "commits" && selectedCommitIndex !== null && allCommits[selectedCommitIndex]
@@ -481,7 +490,7 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
             navigateMatch={navigateMatch}
             expandFullFile={expandFullFile}
             setExpandFullFile={setExpandFullFile}
-            onNavigateChange={monacoFills ? navigateChange : undefined}
+            onNavigateChange={changeNavigator ?? undefined}
             copiedPath={copiedPath}
             copyPath={copyPath}
             expandAll={expandAll}
@@ -562,7 +571,7 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
                 onToggleExpanded={handleToggleExpanded}
                 viewMode={diffViewMode}
                 layout={layout}
-                changeNavRef={monacoFills ? changeNavRef : undefined}
+                onChangeNavigator={monacoFills ? registerChangeNavigator : undefined}
                 annotations={annotations}
                 activeAnnotationLine={activeAnnotationLine}
                 onAddAnnotation={handleAddAnnotation}

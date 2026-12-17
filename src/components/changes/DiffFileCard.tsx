@@ -48,9 +48,9 @@ interface DiffFileCardProps {
    *  view and its body scrolls. "stacked": one card of several on a page that
    *  scrolls. */
   layout: DiffLayout;
-  /** Holds the way to step through this file's changes while Monaco draws its
-   *  diff, `null` otherwise. */
-  changeNavRef?: React.MutableRefObject<ChangeNavigator | null>;
+  /** Told the way to step through this file's changes once Monaco draws its
+   *  diff, and `null` when it no longer does. */
+  onChangeNavigator?: (navigator: ChangeNavigator | null) => void;
   annotations: Annotation[];
   activeAnnotationLine: { filePath: string; lineNumber: number; side: import("../../types").DiffSide } | null;
   onAddAnnotation: (filePath: string, lineNumber: number, side: import("../../types").DiffSide) => void;
@@ -203,7 +203,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
       onToggleExpanded,
       viewMode,
       layout,
-      changeNavRef,
+      onChangeNavigator,
       annotations,
       activeAnnotationLine,
       onAddAnnotation,
@@ -244,9 +244,16 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
       [setModeForPath, file.path],
     );
 
+    // The jump to a thread that the Monaco renderer has answered
+    // (`useZoneReveal`). Kept here, not with the editors: a card collapsed
+    // and opened again mounts new ones, and they must not scroll to the
+    // thread a second time.
+    const answeredCommentJump = useRef<number | null>(null);
+
     // Auto-expand the PR comment thread when highlightCommentLine changes
     const highlightLineRef = useRef<HTMLDivElement | null>(null);
     useEffect(() => {
+      if (highlightCommentLine == null) answeredCommentJump.current = null;
       if (highlightCommentLine != null) {
         setExpandedCommentLines((prev) => {
           if (prev.has(highlightCommentLine)) return prev;
@@ -392,7 +399,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
                 viewMode={viewMode === "side-by-side" ? "side-by-side" : "inline"}
                 layout={layout}
                 showFullFile={autoExpandAll === true}
-                changeNavRef={changeNavRef}
+                onChangeNavigator={onChangeNavigator}
                 annotationsByLine={annotationsByLine}
                 onAddAnnotation={onAddAnnotation}
                 onDeleteAnnotation={onDeleteAnnotation}
@@ -401,6 +408,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
                 expandedCommentLines={expandedCommentLines}
                 toggleCommentLine={toggleCommentLine}
                 highlightCommentLine={highlightCommentLine}
+                answeredCommentJump={answeredCommentJump}
                 onSendToClaude={onSendToClaude}
                 repoRoot={repoRoot}
                 prNumber={prNumber}
@@ -481,7 +489,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
   prev.expanded === next.expanded &&
   prev.viewMode === next.viewMode &&
   prev.layout === next.layout &&
-  prev.changeNavRef === next.changeNavRef &&
+  prev.onChangeNavigator === next.onChangeNavigator &&
   prev.repoPath === next.repoPath &&
   prev.commitHash === next.commitHash &&
   prev.annotations.length === next.annotations.length &&

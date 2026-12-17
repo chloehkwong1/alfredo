@@ -79,6 +79,9 @@ function editorsInUse(card: HTMLElement, writingComment: boolean): boolean {
  * a reader has something going in its editors (`editorsInUse`). It also
  * brings itself into range when the search bar's active match becomes one of
  * its own.
+ *
+ * A card that goes from one kind to the other keeps the diff it draws: the
+ * same editors, in another layout (`MonacoDiffBody`).
  */
 export function useEditorRange(
   cardRef: React.RefObject<HTMLDivElement | null>,
@@ -120,6 +123,16 @@ export function useEditorRange(
 
   const [editorsInRange, setEditorsInRange] = useState(false);
   const [editorsKeptInUse, setEditorsKeptInUse] = useState(false);
+  // The only card in the view becomes one of several again (the reader leaves
+  // the focused file): it starts to bound its editors while it has some. They
+  // stay, as if in range, until the page says whether the card is (the
+  // observer below, on the next frame). Dropped for that moment, they would
+  // take what a reader is typing under one of their lines with them.
+  const [boundedEditors, setBoundedEditors] = useState(boundsEditors);
+  if (boundedEditors !== boundsEditors) {
+    setBoundedEditors(boundsEditors);
+    if (boundsEditors && wantsDiff && hasBeenVisible) setEditorsInRange(true);
+  }
   const drawsEditors = editorsInRange || editorsKeptInUse;
   // Read when the card goes out of range, which no render announces.
   const latest = useRef({ drawsEditors, writingComment });

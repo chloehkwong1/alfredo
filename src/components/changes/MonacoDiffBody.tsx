@@ -40,9 +40,10 @@ export interface MonacoDiffBodyProps {
   layout: DiffLayout;
   /** Show the unchanged lines too, not just the changes and their context. */
   showFullFile: boolean;
-  /** Holds the way to step through this file's changes while its diff is
-   *  drawn, `null` otherwise. An added or deleted file has none to step through. */
-  changeNavRef?: React.MutableRefObject<ChangeNavigator | null>;
+  /** Told the way to step through this file's changes once its diff is
+   *  drawn, and `null` when it no longer is. An added or deleted file has
+   *  none to step through, and neither has a file that cannot be drawn. */
+  onChangeNavigator?: (navigator: ChangeNavigator | null) => void;
   /** The file's saved comments, keyed `${side}:${lineNumber}`. */
   annotationsByLine: Map<string, Annotation[]>;
   /** Start a comment on a line, or put away the one being written on it. */
@@ -59,6 +60,9 @@ export interface MonacoDiffBodyProps {
   /** The row number of the thread the reader jumped to: it is brought into
    *  view once it is open. */
   highlightCommentLine?: number | null;
+  /** Holds the jump to a thread that has been answered. The card owns it, so
+   *  that it outlives these editors (`useZoneReveal`). */
+  answeredCommentJump: React.MutableRefObject<number | null>;
   onSendToClaude?: (comment: PrComment) => void;
   /** The repo root, not the worktree's checkout: with `prNumber`, what a
    *  reply to a thread or a resolve needs. */
@@ -237,7 +241,7 @@ export function MonacoDiffBody({
   viewMode,
   layout,
   showFullFile,
-  changeNavRef,
+  onChangeNavigator,
   annotationsByLine,
   onAddAnnotation,
   onDeleteAnnotation,
@@ -246,6 +250,7 @@ export function MonacoDiffBody({
   expandedCommentLines,
   toggleCommentLine,
   highlightCommentLine = null,
+  answeredCommentJump,
   onSendToClaude,
   repoRoot,
   prNumber,
@@ -269,9 +274,9 @@ export function MonacoDiffBody({
 
   // Monaco loads asynchronously, so the editors mount with whatever the props
   // are by then, not what they were when the mount started.
-  const latestRef = useRef({ original, modified, viewMode, showFullFile, onHeightChange });
+  const latestRef = useRef({ original, modified, viewMode, layout, showFullFile, onHeightChange });
   useEffect(() => {
-    latestRef.current = { original, modified, viewMode, showFullFile, onHeightChange };
+    latestRef.current = { original, modified, viewMode, layout, showFullFile, onHeightChange };
   });
 
   // The stacked layout: the editors' element starts as tall as the place the
@@ -284,7 +289,9 @@ export function MonacoDiffBody({
     host.style.height = `${reservedHeight}px`;
   }, [renderable, layout, reservedHeight]);
 
-  // Mount the editors once per file and layout.
+  // Mount the editors once per file. Not once per layout: a file that goes
+  // from one card of many to the only card keeps its editors (below), and
+  // with them what a reader is typing under one of its lines.
   useEffect(() => {
     if (!renderable) return;
     let disposed = false;
@@ -294,7 +301,7 @@ export function MonacoDiffBody({
       if (disposed || !hostRef.current) return;
       const host = hostRef.current;
       // Renderable, so each side this kind of file draws has text.
-      const { original, modified, viewMode, showFullFile } = latestRef.current;
+      const { original, modified, viewMode, layout, showFullFile } = latestRef.current;
       const language = pathToLanguageId(file.path);
       const created = surfaceKind === "diff"
         ? mountDiffEditor(monaco, host, original!, modified!, language, { viewMode, layout, showFullFile })
@@ -302,57 +309,12 @@ export function MonacoDiffBody({
           ? mountOneSidedEditor(monaco, host, "modified", modified!, language, layout)
           : mountOneSidedEditor(monaco, host, "original", original!, language, layout);
       mounted = created;
-      const editors = [created.original, created.modified].filter((side) => side !== null);
 
       // Typing, pasting or deleting in a read-only editor pops up "Cannot edit
       // in read-only editor". No option turns that off (`readOnlyMessage` only
       // changes the text), so drop the contribution that shows it.
-      for (const side of editors) {
-        side.getContribution("editor.contrib.readOnlyMessageController")?.dispose();
-      }
-
-      if (layout === "stacked") {
-        // The host is as tall as the text, so the page scrolls, not the editor.
-        const page = host.closest<HTMLElement>(PAGE_OF_CARDS);
-        const fitter = fitterInPage(
-          host,
-          page,
-          () => Math.max(...editors.map((side) => side.getContentHeight())),
-          (height) => latestRef.current.onHeightChange?.(height),
-        );
-        // Not before Monaco has worked out the diff and folded the unchanged
-        // lines away, which it does a moment after it is given the text.
-        // Until then the text is the whole file: as tall as that, the host
-        // would push every card under it out of range and let them back in a
-        // moment later, each to mount its editors again, and Monaco would lay
-        // out every line of the file at once. On the next frame, as the folds
-        // are not in yet when Monaco says the diff is.
-        let fits = false;
-        let frame = 0;
-        const startFitting = () => {
-          fits = true;
-          fitter.fit();
-        };
-        for (const side of editors) {
-          disposables.push(side.onDidContentSizeChange(() => {
-            if (fits) fitter.fit();
-          }));
-        }
-        const stopWaiting = afterFirstDiff(created, () => {
-          if (created.diffEditor) frame = requestAnimationFrame(startFitting);
-          else startFitting();
-        });
-        disposables.push({
-          dispose() {
-            stopWaiting();
-            cancelAnimationFrame(frame);
-            fitter.stop();
-          },
-        });
-      } else {
-        // The host is as tall as the element around it. A height left on it
-        // by the stacked layout would hold it at the text's height instead.
-        host.style.height = "";
+      for (const side of [created.original, created.modified]) {
+        side?.getContribution("editor.contrib.readOnlyMessageController")?.dispose();
       }
 
       if (debugEnabled()) {
@@ -370,7 +332,58 @@ export function MonacoDiffBody({
       mounted?.dispose();
       setSurface(null);
     };
-  }, [file.path, renderable, surfaceKind, layout]);
+  }, [file.path, renderable, surfaceKind]);
+
+  // The layout, for the editors there are: who scrolls, and how tall their
+  // element is. A change of layout changes both in place, before the card is
+  // drawn in its new shape.
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!surface || !host) return;
+    surface.setLayout(layout);
+
+    if (layout === "fill") {
+      // The host is as tall as the element around it. A height left on it
+      // by the stacked layout would hold it at the text's height instead.
+      host.style.height = "";
+      return;
+    }
+
+    // The host is as tall as the text, so the page scrolls, not the editor.
+    const editors = [surface.original, surface.modified].filter((side) => side !== null);
+    const fitter = fitterInPage(
+      host,
+      host.closest<HTMLElement>(PAGE_OF_CARDS),
+      () => Math.max(...editors.map((side) => side.getContentHeight())),
+      (height) => latestRef.current.onHeightChange?.(height),
+    );
+    // Not before Monaco has worked out the diff and folded the unchanged
+    // lines away, which it does a moment after it is given the text.
+    // Until then the text is the whole file: as tall as that, the host
+    // would push every card under it out of range and let them back in a
+    // moment later, each to mount its editors again, and Monaco would lay
+    // out every line of the file at once. On the next frame, as the folds
+    // are not in yet when Monaco says the diff is.
+    let fits = false;
+    let frame = 0;
+    const startFitting = () => {
+      fits = true;
+      fitter.fit();
+    };
+    const onContentSize = editors.map((side) => side.onDidContentSizeChange(() => {
+      if (fits) fitter.fit();
+    }));
+    const stopWaiting = afterFirstDiff(surface, () => {
+      if (surface.diffEditor) frame = requestAnimationFrame(startFitting);
+      else startFitting();
+    });
+    return () => {
+      stopWaiting();
+      cancelAnimationFrame(frame);
+      fitter.stop();
+      onContentSize.forEach((listener) => listener.dispose());
+    };
+  }, [surface, layout]);
 
   // The diff data is fetched again every few seconds and arrives as new
   // objects each time. Only a side whose text really changed touches its
@@ -398,12 +411,10 @@ export function MonacoDiffBody({
   // going round from the last change to the first.
   useEffect(() => {
     const diffEditor = surface?.diffEditor;
-    if (!changeNavRef || !diffEditor) return;
-    changeNavRef.current = (dir) => diffEditor.goToDiff(dir);
-    return () => {
-      changeNavRef.current = null;
-    };
-  }, [surface, changeNavRef]);
+    if (!onChangeNavigator || !diffEditor) return;
+    onChangeNavigator((dir) => diffEditor.goToDiff(dir));
+    return () => onChangeNavigator(null);
+  }, [surface, onChangeNavigator]);
 
   const hunkLines = useMemo(() => buildHunkLineIndex(file), [file]);
   useCommentGutter(surface, { filePath: file.path, hunkLines, viewMode, onAddAnnotation });
@@ -436,7 +447,12 @@ export function MonacoDiffBody({
     ? groupAtRow(threadGroups, hunkLines, highlightCommentLine)
     : null;
   const jumpZone = jumpGroup && threadZone(jumpGroup);
-  useZoneReveal(surface, layout, highlightCommentLine, jumpZone, jumpZone ? zoneNodes.get(jumpZone.key) : undefined);
+  useZoneReveal(surface, layout, {
+    request: highlightCommentLine,
+    answered: answeredCommentJump,
+    zone: jumpZone,
+    node: jumpZone ? zoneNodes.get(jumpZone.key) : undefined,
+  });
 
   useSearchHighlights(surface, {
     file,

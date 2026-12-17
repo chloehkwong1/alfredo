@@ -26,6 +26,13 @@ export interface DiffSurface {
    * position. Only a diff editor folds anything.
    */
   revealLine(side: "original" | "modified", lineNumber: number): void;
+  /**
+   * Changes the layout the editors were mounted for, keeping the editors:
+   * what is drawn under their lines, and whatever a reader is typing there,
+   * stays. "fill": they scroll themselves. "stacked": they leave scrolling
+   * to the page. How tall their element is, is the caller's business.
+   */
+  setLayout(layout: DiffLayout): void;
   /** Disposes the editors and their models. */
   dispose(): void;
 }
@@ -79,6 +86,37 @@ function editContextOverride(): boolean | undefined {
   return value === "1" ? true : value === "0" ? false : undefined;
 }
 
+/**
+ * Who scrolls up and down: the editor, or the page it is on.
+ *
+ * `vertical` and `handleMouseWheel` take effect on a live editor too
+ * (`editorScrollbar.js`, `onConfigurationChanged`), which is how `setLayout`
+ * changes them. `alwaysConsumeMouseWheel` does not: Monaco reads it once,
+ * when the editor is created. It only matters while the editor handles the
+ * wheel, where it decides whether a turn of the wheel past the end of the
+ * text is kept from the page. So editors mounted on a page of cards and then
+ * made to fill the view let such a turn through, to a page that has nowhere
+ * to scroll.
+ */
+function scrollbarFor(layout: DiffLayout): editor.IEditorScrollbarOptions {
+  return layout === "fill"
+    // The host is as tall as the card body, so the editor scrolls itself.
+    ? { vertical: "auto", handleMouseWheel: true }
+    // Disable Monaco's internal vertical scroll so the host page handles it.
+    // Host height is sized to content, so there is nothing to scroll inside
+    // the editor — but Monaco still captures wheel events by default.
+    : { vertical: "hidden", alwaysConsumeMouseWheel: false, handleMouseWheel: false };
+}
+
+/**
+ * The strip beside a diff editor's scrollbar with a mark for each change. It
+ * maps the whole file onto the editor's height, which only means something
+ * when the editor scrolls.
+ */
+function overviewRulerFor(layout: DiffLayout): editor.IDiffEditorOptions {
+  return { renderOverviewRuler: layout === "fill" };
+}
+
 /** What every editor in the diff view is set up with, one-sided or two. */
 function editorOptions(layout: DiffLayout): editor.IEditorConstructionOptions {
   return {
@@ -106,13 +144,7 @@ function editorOptions(layout: DiffLayout): editor.IEditorConstructionOptions {
     minimap: { enabled: false },
     scrollBeyondLastLine: false,
     automaticLayout: true,
-    scrollbar: layout === "fill"
-      // The host is as tall as the card body, so the editor scrolls itself.
-      ? { vertical: "auto", handleMouseWheel: true }
-      // Disable Monaco's internal vertical scroll so the host page handles it.
-      // Host height is sized to content, so there is nothing to scroll inside
-      // the editor — but Monaco still captures wheel events by default.
-      : { vertical: "hidden", alwaysConsumeMouseWheel: false, handleMouseWheel: false },
+    scrollbar: scrollbarFor(layout),
     showFoldingControls: "always",
     // Nothing here asks a language service: no hover cards, inlay hints,
     // colour swatches, same-symbol highlights, links, CodeLens, parameter
@@ -176,10 +208,7 @@ export function mountDiffEditor(
     ...editorOptions(view.layout),
     ...viewModeOptions(view.viewMode),
     ...unchangedRegionOptions(view.showFullFile),
-    // The strip beside the scrollbar with a mark for each change. It maps the
-    // whole file onto the editor's height, which only means something when
-    // the editor scrolls.
-    renderOverviewRuler: view.layout === "fill",
+    ...overviewRulerFor(view.layout),
     // A diff editor turns sticky scroll off on its sides only while unchanged
     // regions are folded (`diffEditorEditors.js`, `_adjustOptionsForSubEditor`).
     // Off with the whole file shown too, as in every other editor in the view.
@@ -209,10 +238,19 @@ export function mountDiffEditor(
     modified: modifiedModel,
   });
   diffEditor.setModel(viewModel);
+  let layout = view.layout;
   return {
     original: diffEditor.getOriginalEditor(),
     modified: diffEditor.getModifiedEditor(),
     diffEditor,
+    setLayout(next) {
+      if (next === layout) return;
+      layout = next;
+      // The diff editor hands the scrollbar options on to both of its sides
+      // (`diffEditorEditors.js`), and draws or drops the overview ruler as
+      // its option changes (`diffEditorWidget.js`, `_overviewRulerPart`).
+      diffEditor.updateOptions({ scrollbar: scrollbarFor(next), ...overviewRulerFor(next) });
+    },
     revealLine(side, lineNumber) {
       // A fold hides the same unchanged lines on both sides, so an old-side
       // line is shown by showing the new-side line it is. Monaco's method for
@@ -270,8 +308,9 @@ export function mountOneSidedEditor(
   side: "original" | "modified",
   text: string,
   language: string,
-  layout: DiffLayout,
+  mountedLayout: DiffLayout,
 ): DiffSurface {
+  let layout = mountedLayout;
   const model = monaco.editor.createModel(withGitLineBreaks(text), language);
   const oneSided = monaco.editor.create(host, {
     ...editorOptions(layout),
@@ -304,6 +343,11 @@ export function mountOneSidedEditor(
     modified: side === "modified" ? oneSided : null,
     diffEditor: null,
     revealLine() {},
+    setLayout(next) {
+      if (next === layout) return;
+      layout = next;
+      oneSided.updateOptions({ scrollbar: scrollbarFor(next) });
+    },
     dispose() {
       tintOnChange.dispose();
       oneSided.dispose();
