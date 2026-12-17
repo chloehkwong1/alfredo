@@ -11,6 +11,7 @@ import { estimatedDiffHeight } from "../../services/monaco/decorations";
 import { useMonacoDiffEnabled } from "../../services/monaco/renderer";
 import type { DiffLayout } from "../../services/monaco/renderer";
 import { useDiffContent } from "../../hooks/useDiffContent";
+import type { ActiveSearchMatchInFile } from "../../hooks/useDiffSearch";
 import { MarkdownView } from "./MarkdownView";
 import { AnnotationInput } from "./AnnotationInput";
 import { groupPrCommentsByLine } from "./prCommentLookup";
@@ -74,7 +75,7 @@ interface DiffFileCardProps {
   repoRoot: string;
   commitHash?: string;
   searchQuery?: string;
-  activeSearchMatch?: { hunkIndex: number; lineIndex: number } | null;
+  activeSearchMatch?: ActiveSearchMatchInFile | null;
   onDiscardFile?: (path: string, status: string) => void;
   autoExpandAll?: boolean;
   /** When set, auto-expand the PR comment thread on this line and scroll to it. */
@@ -489,6 +490,7 @@ const DiffFileCard = memo(forwardRef<HTMLDivElement, DiffFileCardProps>(
   prev.searchQuery === next.searchQuery &&
   prev.activeSearchMatch?.hunkIndex === next.activeSearchMatch?.hunkIndex &&
   prev.activeSearchMatch?.lineIndex === next.activeSearchMatch?.lineIndex &&
+  prev.activeSearchMatch?.revealRequest === next.activeSearchMatch?.revealRequest &&
   prev.onToggleExpanded === next.onToggleExpanded &&
   prev.onAddAnnotation === next.onAddAnnotation &&
   prev.onSubmitAnnotation === next.onSubmitAnnotation &&

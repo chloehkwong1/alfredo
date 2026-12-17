@@ -577,7 +577,11 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
                 searchQuery={searchQuery}
                 activeSearchMatch={
                   activeSearchMatch?.filePath === file.path
-                    ? { hunkIndex: activeSearchMatch.hunkIndex, lineIndex: activeSearchMatch.lineIndex }
+                    ? {
+                        hunkIndex: activeSearchMatch.hunkIndex,
+                        lineIndex: activeSearchMatch.lineIndex,
+                        revealRequest: activeSearchMatch.revealRequest,
+                      }
                     : null
                 }
                 onDiscardFile={viewMode === "changes" && isUncommitted ? handleDiscardFile : undefined}

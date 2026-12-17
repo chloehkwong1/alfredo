@@ -9,6 +9,17 @@ export interface SearchMatch {
   lineIndex: number;
 }
 
+/** The match the reader is on. */
+export interface ActiveSearchMatch extends SearchMatch {
+  /** Counts the times the reader has asked to be taken to a match (Enter,
+   *  Shift+Enter, the toolbar's arrows). Each is a request to bring the
+   *  active match into view, also when that is the match it already was. */
+  revealRequest: number;
+}
+
+/** The active match as the card of its file gets it. */
+export type ActiveSearchMatchInFile = Omit<ActiveSearchMatch, "filePath">;
+
 const EMPTY_MATCHES: SearchMatch[] = [];
 
 export function useDiffSearch(
@@ -21,6 +32,7 @@ export function useDiffSearch(
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [currentMatchIndex, setCurrentMatchIndex] = useState(0);
+  const [revealRequest, setRevealRequest] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Debounce the search query so match computation doesn't block every keystroke.
@@ -64,6 +76,7 @@ export function useDiffSearch(
           ? (currentMatchIndex + 1) % matches.length
           : (currentMatchIndex - 1 + matches.length) % matches.length;
       setCurrentMatchIndex(newIndex);
+      setRevealRequest((count) => count + 1);
 
       const match = matches[newIndex];
       // Expand the file if collapsed
@@ -129,10 +142,10 @@ export function useDiffSearch(
   }, [searchOpen, navigateMatch, worktreeId, paneId]);
 
   // Compute active search match for highlighting
-  const activeSearchMatch = useMemo(() => {
-    if (matches.length === 0) return null;
-    return matches[currentMatchIndex] ?? null;
-  }, [matches, currentMatchIndex]);
+  const activeSearchMatch = useMemo((): ActiveSearchMatch | null => {
+    const match = matches[currentMatchIndex];
+    return match ? { ...match, revealRequest } : null;
+  }, [matches, currentMatchIndex, revealRequest]);
 
   return {
     searchOpen,

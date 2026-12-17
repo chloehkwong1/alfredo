@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { editor } from "monaco-editor";
 import type { DiffFile } from "../../../types";
+import type { ActiveSearchMatchInFile } from "../../../hooks/useDiffSearch";
 import type { SurfaceKind } from "../../../services/monaco/decorations";
 import { afterFirstDiff } from "../../../services/monaco/diffSurface";
 import type { DiffSurface, MonacoDiffMode } from "../../../services/monaco/diffSurface";
@@ -22,16 +23,20 @@ export interface SearchHighlightOptions {
   searchQuery: string;
   /** The match the reader is on, by hunk and line as the search bar numbers
    *  them; `null` when it is in another file. */
-  activeSearchMatch: { hunkIndex: number; lineIndex: number } | null;
-  /** Holds the active match that has been brought into view, by its
+  activeSearchMatch: ActiveSearchMatchInFile | null;
+  /** Holds the request for the active match that has been answered, by its
    *  `searchMatchKey`. Owned by what outlives the editors (the file's card),
    *  so that new editors for the same match do not scroll to it again. */
   answeredSearchMatch: React.MutableRefObject<string | null>;
 }
 
-/** Names a match among its file's matches. */
-export function searchMatchKey(match: { hunkIndex: number; lineIndex: number }): string {
-  return `${match.hunkIndex}:${match.lineIndex}`;
+/**
+ * Names one request to bring a match into view: the match among its file's
+ * matches, and which of the reader's requests to be taken to a match it
+ * answers. The same match asked for again is another request.
+ */
+export function searchMatchKey(match: ActiveSearchMatchInFile): string {
+  return `${match.revealRequest}:${match.hunkIndex}:${match.lineIndex}`;
 }
 
 // A match and the match the reader is on; styled in `globals.css` with the
@@ -291,11 +296,13 @@ function showActiveMatch(
  * match the reader is on has the stronger colour, whichever way it is drawn.
  *
  * The active match is brought into view once each time it becomes another
- * match: by the editors there are then, or by the first there are after it
- * (a card the search bar has just opened mounts its editors a moment
- * later). `answeredSearchMatch` remembers that it has been, so editors that
- * mount for the same match later scroll nothing, and neither does a refresh
- * of the diff.
+ * match, and once more each time the reader asks to be taken to a match
+ * (`searchMatchKey`), which Enter in the search bar does even where there is
+ * only the one: by the editors there are then, or by the first there are
+ * after it (a card the search bar has just opened mounts its editors a
+ * moment later). `answeredSearchMatch` remembers that it has been, so editors
+ * that mount for the same request later scroll nothing, and neither does a
+ * refresh of the diff.
  */
 export function useSearchHighlights(surface: DiffSurface | null, options: SearchHighlightOptions): void {
   const {

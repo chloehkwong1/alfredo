@@ -3,6 +3,7 @@ import { canReleaseEditors } from "../../../services/monaco/decorations";
 import type { ZoneField } from "../../../services/monaco/decorations";
 import { PAGE_OF_CARDS } from "../../../services/monaco/renderer";
 import { ZONE_CLASS } from "../../../services/monaco/viewZones";
+import type { ActiveSearchMatchInFile } from "../../../hooks/useDiffSearch";
 import { searchMatchKey } from "./useSearchHighlights";
 
 export interface EditorRangeOptions {
@@ -21,7 +22,7 @@ export interface EditorRangeOptions {
   annotationCount: number;
   prCommentCount: number;
   /** The search bar's active match when it is in this card's file. */
-  activeSearchMatch: { hunkIndex: number; lineIndex: number } | null | undefined;
+  activeSearchMatch: ActiveSearchMatchInFile | null | undefined;
 }
 
 export interface EditorRange {
@@ -186,25 +187,27 @@ export function useEditorRange(
   const showsDiff = wantsDiff && (boundsEditors ? drawsEditors : hasBeenVisible);
 
   // The Monaco renderer brings the search bar's active match into view once
-  // (`useSearchHighlights`). Which match that was is kept here, not with the
-  // editors: a card collapsed and opened again mounts new ones, and they
-  // must not scroll the page a second time.
+  // for each request to (`useSearchHighlights`): when it becomes another
+  // match, and each time the reader presses Enter in the search bar, which
+  // also opens the match's card. Which request that was is kept here, not
+  // with the editors: a card collapsed and opened again mounts new ones, and
+  // they must not scroll the page a second time.
   //
   // A card that does not bound its editors: a match that becomes active
   // while the card has never been near the view counts as answered too. Its
   // editors mount when the reader scrolls to the card, and scrolling to the
   // match then would take the page from under them.
   //
-  // A card that bounds its editors settles a match when it becomes active,
-  // so that the page moves on a search and never later, on a click on a
-  // card's header or a scroll. If the card has editors, they show the match.
+  // A card that bounds its editors settles a request when it is made, so
+  // that the page moves on a search and never later, on a click on a card's
+  // header or a scroll. If the card has editors, they show the match.
   // If it would have them in range, it scrolls itself to the top of what the
   // page shows, which brings it into range, and the editors that mount then
   // show the match. `searchMatchInHand` is the match editors have been left
   // to show: should they go before they have (the reader scrolled on), it
-  // counts as answered. In any other card (closed, or showing its file
-  // rendered) the match is answered at once, and so is one that was active
-  // when the card was mounted.
+  // counts as answered. In any other card (closed, as when the match came
+  // from typing, or showing its file rendered) the request is answered at
+  // once, and so is one that stood when the card was mounted.
   const answeredSearchMatch = useRef<string | null>(null);
   const activeSearchKey = activeSearchMatch ? searchMatchKey(activeSearchMatch) : null;
   const searchMatchInHand = useRef(activeSearchKey);

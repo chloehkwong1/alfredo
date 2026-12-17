@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { editor } from "monaco-editor";
 import type { Annotation, DiffFile, DiffSide, PrComment } from "../../types";
 import type { DiffContent } from "../../hooks/useDiffContent";
+import type { ActiveSearchMatchInFile } from "../../hooks/useDiffSearch";
 import { loadMonaco } from "../../services/monaco/loader";
 import { isRenderable, surfaceKindFor } from "../../services/monaco/decorations";
 import {
@@ -68,7 +69,7 @@ export interface MonacoDiffBodyProps {
   searchQuery?: string;
   /** The match the reader is on when it is in this file, by hunk and line:
    *  it is highlighted more strongly and brought into view. */
-  activeSearchMatch?: { hunkIndex: number; lineIndex: number } | null;
+  activeSearchMatch?: ActiveSearchMatchInFile | null;
   /** Holds the active match that has been brought into view. The card owns
    *  it, so that it outlives these editors (`useSearchHighlights`). */
   answeredSearchMatch: React.MutableRefObject<string | null>;
