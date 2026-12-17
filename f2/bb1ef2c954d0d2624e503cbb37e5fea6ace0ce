@@ -1,0 +1,40 @@
+src/styles/globals.css
+  s_1a8626c48e4dac::t_616d7ba870e417 437-438,441
+src/components/changes/DiffFileCard.tsx
+  s_1a8626c48e4dac::t_dd246f72906e7e 9,300-304,307-313,416
+  s_1a8626c48e4dac::t_862a43fe93bcff 305-306
+src/services/monaco/decorations.ts
+  s_1a8626c48e4dac::t_e6d076caafdec6 24-25,27
+  s_1a8626c48e4dac::t_1912cd004a59da 26
+src/services/monaco/zonePlacement.ts
+  s_1a8626c48e4dac::t_e6d076caafdec6 2,37,83
+src/components/changes/monaco/useSearchHighlights.ts
+  s_1a8626c48e4dac::t_616d7ba870e417 4,17,25-33,57-61,63-64,83-89,159-162,165-172,174-182,184-188,190-193,195-209,215-219,221-223,225-230,237-246,248,250,266-270,289-290,293-297,300-309,337,339,341-343,346-349,354
+src/services/monaco/searchDecorations.test.ts
+  s_1a8626c48e4dac::t_9cdc173f978874 3,44,167,171,175,182-183,187-201
+  s_1a8626c48e4dac::t_07c9fa94ef65dd 202
+src/services/monaco/searchDecorations.ts
+  s_1a8626c48e4dac::t_e6d076caafdec6 2,17-25,30,52-53,64,91-94,96-97
+src/services/monaco/diffSurface.ts
+  s_1a8626c48e4dac::t_e6d076caafdec6 176-180
+src/components/changes/ChangesView.tsx
+  s_1a8626c48e4dac::t_616d7ba870e417 520-528
+src/components/changes/MonacoDiffBody.tsx
+  s_1a8626c48e4dac::t_616d7ba870e417 70-72,137,291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f2bb1ef2c954d0d2624e503cbb37e5fea6ace0ce",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
