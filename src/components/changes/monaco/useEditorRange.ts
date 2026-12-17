@@ -55,7 +55,7 @@ function zoneField(element: HTMLElement): ZoneField {
  * going away would end (`canReleaseEditors`). What is drawn under a line of
  * an editor is inside the card, so the focus there counts as the card's.
  */
-function editorsInUse(card: HTMLElement, writingComment: boolean): boolean {
+export function editorsInUse(card: HTMLElement, writingComment: boolean): boolean {
   const zoneFields: ZoneField[] = [];
   for (const zone of card.querySelectorAll<HTMLElement>(`.${ZONE_CLASS}`)) {
     for (const field of zone.querySelectorAll<HTMLElement>(FIELD)) zoneFields.push(zoneField(field));

@@ -68,16 +68,33 @@ export function estimatedDiffHeight(file: Pick<DiffFile, "hunks">): number {
 export const MOST_LINES_IN_LIST = 1_000;
 
 /**
- * How many lines a card in a page of cards draws: its hunks' lines (an added
+ * How many rows a card in a page of cards draws: its hunks' lines (an added
  * or deleted file's one hunk is the whole file), or the longer side's when
- * the whole file is shown (`wholeFile`, else `null`).
+ * the whole file is shown (`wholeFile`, else `null`). Side by side, a hunk's
+ * removed and added lines sit beside each other, so it draws the more of
+ * the two.
  */
 export function linesDrawnInList(
   file: Pick<DiffFile, "hunks">,
   wholeFile: { original: number; modified: number } | null,
+  viewMode: "inline" | "side-by-side",
 ): number {
   if (wholeFile) return Math.max(wholeFile.original, wholeFile.modified);
-  return file.hunks.reduce((lines, hunk) => lines + hunk.lines.length, 0);
+  let rows = 0;
+  for (const hunk of file.hunks) {
+    if (viewMode === "inline") {
+      rows += hunk.lines.length;
+      continue;
+    }
+    let added = 0;
+    let removed = 0;
+    for (const line of hunk.lines) {
+      if (line.lineType === "addition") added++;
+      else if (line.lineType === "deletion") removed++;
+    }
+    rows += hunk.lines.length - added - removed + Math.max(added, removed);
+  }
+  return rows;
 }
 
 /** Something under a line of a card's editors that a reader might type in. */

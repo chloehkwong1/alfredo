@@ -278,8 +278,10 @@ fn keep_drawing_when_hidden(app: &tauri::App) {
     // ALFREDO_E2E_DISPLAY picks a display by index, or "hidden".
     let display = e2e_display(&window);
     if let Some(monitor) = &display {
-        let at = monitor.position();
-        let _ = window.set_position(tauri::PhysicalPosition::new(at.x + 40, at.y + 40));
+        // In the display's own points: a physical position is turned back
+        // into points with the window's scale, which can differ from it.
+        let at = monitor.position().to_logical::<f64>(monitor.scale_factor());
+        let _ = window.set_position(tauri::LogicalPosition::new(at.x + 40.0, at.y + 40.0));
     }
     if let Ok(ns_window) = window.ns_window() {
         let ns_window = ns_window as *mut AnyObject;

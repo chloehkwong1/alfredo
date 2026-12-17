@@ -23,6 +23,7 @@ import { groupAtRow, placeLineItems } from "../../services/monaco/zonePlacement"
 import { annotationZone, AnnotationZones } from "./monaco/AnnotationZones";
 import { threadZone, ThreadZones } from "./monaco/ThreadZones";
 import { useCommentGutter } from "./monaco/useCommentGutter";
+import { editorsInUse } from "./monaco/useEditorRange";
 import { useLineZones } from "./monaco/useLineZones";
 import { useSearchHighlights } from "./monaco/useSearchHighlights";
 import { useZoneReveal } from "./monaco/useZoneReveal";
@@ -165,6 +166,10 @@ function fitterInPage(
   };
 }
 
+// How tall a long file's card is while it keeps its editors for a reader
+// (`keptForUse`): it scrolls itself, as a file on its own does.
+const KEPT_EDITOR_HEIGHT_PX = 600;
+
 // Why a file is not drawn, as the notice in its place ends.
 const NOT_AVAILABLE = {
   noText: "file is binary or exceeds 5 MB.",
@@ -183,8 +188,14 @@ const NOT_AVAILABLE = {
 function CardNotice({
   reservedHeight,
   onHeightChange,
+  revealRequest = null,
   children,
-}: Pick<MonacoDiffBodyProps, "reservedHeight" | "onHeightChange"> & { children: React.ReactNode }) {
+}: Pick<MonacoDiffBodyProps, "reservedHeight" | "onHeightChange"> & {
+  /** Brought to the middle of the page each time this changes from `null`
+   *  to a new value: the search bar's active match is in this file. */
+  revealRequest?: string | null;
+  children: React.ReactNode;
+}) {
   const noticeRef = useRef<HTMLDivElement | null>(null);
   // Whether it has come down to its own height: it takes over a place once.
   const fitted = useRef(false);
@@ -205,6 +216,10 @@ function CardNotice({
     fitter.fit();
     return () => fitter.stop();
   }, [reservedHeight, onHeightChange]);
+
+  useEffect(() => {
+    if (revealRequest !== null) noticeRef.current?.scrollIntoView({ block: "center" });
+  }, [revealRequest]);
 
   return (
     <div ref={noticeRef} className="px-4 py-3 text-sm text-text-secondary">
@@ -292,17 +307,31 @@ export function MonacoDiffBody({
   const modified = content.status === "ready" ? content.modified : null;
   const renderable = isRenderable(file.status, original, modified);
   const surfaceKind = surfaceKindFor(file.status);
+  const lineCounts = useMemo(() => ({
+    original: original == null ? 0 : gitLineCount(original),
+    modified: modified == null ? 0 : gitLineCount(modified),
+  }), [original, modified]);
   // A card in a page of cards is as tall as what it draws: past a limit it
   // shows a notice, and no editors (`MOST_LINES_IN_LIST`).
+  const hunks = file.hunks;
   const linesInList = useMemo(() => {
     if (layout !== "stacked") return 0;
-    const wholeFile = showFullFile && surfaceKind === "diff" && original !== null && modified !== null
-      ? { original: gitLineCount(original), modified: gitLineCount(modified) }
-      : null;
-    return linesDrawnInList(file, wholeFile);
-  }, [layout, showFullFile, surfaceKind, file, original, modified]);
-  const tooLongForList = linesInList > MOST_LINES_IN_LIST;
+    const wholeFile = showFullFile && surfaceKind === "diff" && original !== null && modified !== null ? lineCounts : null;
+    return linesDrawnInList({ hunks }, wholeFile, viewMode);
+  }, [layout, showFullFile, surfaceKind, hunks, original, modified, lineCounts, viewMode]);
+  // A long file whose editors a reader has something going in (a reply or a
+  // comment being written) keeps them when it comes back to the list, for as
+  // long as that lasts. They keep scrolling themselves in a card of
+  // `KEPT_EDITOR_HEIGHT_PX`, as tall as text they would be too long for the
+  // page. Read from the page as this renders: the editors would be gone
+  // before an effect could look.
+  const keptForUse = useRef(false);
+  keptForUse.current = linesInList > MOST_LINES_IN_LIST && !!hostRef.current?.isConnected
+    && editorsInUse(hostRef.current, false);
+  const tooLongForList = linesInList > MOST_LINES_IN_LIST && !keptForUse.current;
   const drawable = renderable && !tooLongForList;
+  // Who scrolls: a kept long file scrolls itself, as a file on its own does.
+  const scrolling: DiffLayout = keptForUse.current ? "fill" : layout;
 
   // Monaco loads asynchronously, so the editors mount with whatever the props
   // are by then, not what they were when the mount started.
@@ -376,12 +405,15 @@ export function MonacoDiffBody({
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!surface || !host) return;
-    surface.setLayout(layout);
+    surface.setLayout(scrolling);
 
-    if (layout === "fill") {
+    if (scrolling === "fill") {
       // The host is as tall as the element around it. A height left on it
       // by the stacked layout would hold it at the text's height instead.
-      host.style.height = "";
+      // In a page of cards that element has no height of its own.
+      const kept = layout === "stacked";
+      host.style.height = kept ? `${KEPT_EDITOR_HEIGHT_PX}px` : "";
+      if (kept) latestRef.current.onHeightChange?.(KEPT_EDITOR_HEIGHT_PX);
       return;
     }
 
@@ -419,7 +451,7 @@ export function MonacoDiffBody({
       fitter.stop();
       onContentSize.forEach((listener) => listener.dispose());
     };
-  }, [surface, layout]);
+  }, [surface, layout, scrolling]);
 
   // The diff data is fetched again every few seconds and arrives as new
   // objects each time. Only a side whose text really changed touches its
@@ -458,10 +490,6 @@ export function MonacoDiffBody({
   // Saved comments and PR threads, each line's in zones under the line: its
   // threads first, then its comments. What is on a line its side no longer
   // has is not drawn.
-  const lineCounts = useMemo(() => ({
-    original: original == null ? 0 : gitLineCount(original),
-    modified: modified == null ? 0 : gitLineCount(modified),
-  }), [original, modified]);
   const annotationGroups = useMemo(
     () => placeLineItems(annotationsByLine, hunkLines, surfaceKind, viewMode, lineCounts),
     [annotationsByLine, hunkLines, surfaceKind, viewMode, lineCounts],
@@ -483,7 +511,7 @@ export function MonacoDiffBody({
     ? groupAtRow(threadGroups, hunkLines, highlightCommentLine)
     : null;
   const jumpZone = jumpGroup && threadZone(jumpGroup);
-  useZoneReveal(surface, layout, {
+  useZoneReveal(surface, scrolling, {
     request: highlightCommentLine,
     answered: answeredCommentJump,
     zone: jumpZone,
@@ -495,7 +523,7 @@ export function MonacoDiffBody({
     hunkLines,
     surfaceKind,
     viewMode,
-    layout,
+    layout: scrolling,
     searchQuery,
     activeSearchMatch,
     answeredSearchMatch,
@@ -503,10 +531,19 @@ export function MonacoDiffBody({
 
   const reservedInPage = layout === "stacked" ? reservedHeight : undefined;
   if (tooLongForList) {
+    const comments = [...annotationsByLine.values(), ...prCommentsByLine.values()]
+      .reduce((count, items) => count + items.length, 0);
+    const matchHere = activeSearchMatch
+      ? `${activeSearchMatch.hunkIndex}:${activeSearchMatch.lineIndex}:${activeSearchMatch.revealRequest}`
+      : null;
     return (
-      <CardNotice reservedHeight={reservedInPage} onHeightChange={onHeightChange}>
+      <CardNotice key="too-long" reservedHeight={reservedInPage} onHeightChange={onHeightChange} revealRequest={matchHere}>
         <div className="flex items-center gap-3">
-          <span>Large file: {linesInList.toLocaleString("en-GB")} lines. It is not drawn in the list.</span>
+          <span>
+            Large file: {linesInList.toLocaleString("en-GB")} lines. It is not drawn in the list.
+            {comments > 0 && ` It has ${comments} comment${comments === 1 ? "" : "s"}.`}
+            {matchHere !== null && " The search match is in this file."}
+          </span>
           {onOpenFile && (
             <Button size="sm" variant="secondary" onClick={() => onOpenFile(file.path)}>
               Open file
@@ -528,7 +565,7 @@ export function MonacoDiffBody({
       ? "viewerFailed"
       : content.status === "unavailable" && content.fetchFailed ? "fetchFailed" : "noText";
     return (
-      <CardNotice reservedHeight={reservedInPage} onHeightChange={onHeightChange}>
+      <CardNotice key="unavailable" reservedHeight={reservedInPage} onHeightChange={onHeightChange}>
         Content not available — {NOT_AVAILABLE[because]}
       </CardNotice>
     );
@@ -536,7 +573,7 @@ export function MonacoDiffBody({
 
   return (
     <>
-      <div ref={hostRef} className={layout === "fill" ? "w-full h-full overflow-hidden" : "w-full"} />
+      <div ref={hostRef} className={scrolling === "fill" ? "w-full h-full overflow-hidden" : "w-full"} />
       <ThreadZones
         groups={threadGroups}
         zoneNodes={zoneNodes}

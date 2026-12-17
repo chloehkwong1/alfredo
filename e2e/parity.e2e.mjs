@@ -152,6 +152,16 @@ async function openFile(browser, name, first = false) {
   if (!opened) console.log(`WARN  ${name}: the previous editor stayed on the page`);
   return opened;
 }
+// Seconds until the page answers a script again, or `null` after 90 s.
+async function secondsUntilResponsive(browser) {
+  await browser.setTimeout({ script: 10_000 });
+  const start = Date.now();
+  while (Date.now() - start < 90_000) {
+    if (await browser.execute(() => true).then(() => true, () => false)) return Math.round((Date.now() - start) / 1000);
+    await browser.pause(1000);
+  }
+  return null;
+}
 // Wait until the open editor satisfies a check, then return its state.
 async function stateWhen(browser, predicate, timeout = 12_000) {
   const end = Date.now() + timeout;
@@ -430,26 +440,13 @@ try {
 
   if (untracked) {
     await clickText(browser, "added.ts").catch(() => {});
-    await browser.setTimeout({ script: 10_000 });
-    const t0 = Date.now();
-    let alive = false;
-    while (!alive && Date.now() - t0 < 90_000) {
-      alive = await browser.execute(() => true).then(() => true, () => false);
-      if (!alive) await browser.pause(1000);
-    }
-    const s17b = Math.round((Date.now() - t0) / 1000);
-    pass("17b", "leaving the 3 MB file for added.ts: the page answers within 5 s", alive && s17b <= 5, alive ? `${s17b} s` : "page frozen for 90 s");
+    const s17b = await secondsUntilResponsive(browser);
+    pass("17b", "leaving the 3 MB file for added.ts: the page answers within 5 s", s17b !== null && s17b <= 5, s17b !== null ? `${s17b} s` : "page frozen for 90 s");
     await openFile(browser, "untracked_big.txt");
     await browser.pause(3000);
     await clickText(browser, "limits.ts").catch(() => {});
-    const t1 = Date.now();
-    let alive2 = false;
-    while (!alive2 && Date.now() - t1 < 90_000) {
-      alive2 = await browser.execute(() => true).then(() => true, () => false);
-      if (!alive2) await browser.pause(1000);
-    }
-    const s17c = Math.round((Date.now() - t1) / 1000);
-    pass("17c", "leaving the 3 MB file for the Committed limits.ts: the page answers within 5 s", alive2 && s17c <= 5, alive2 ? `${s17c} s` : "page frozen for 90 s");
+    const s17c = await secondsUntilResponsive(browser);
+    pass("17c", "leaving the 3 MB file for the Committed limits.ts: the page answers within 5 s", s17c !== null && s17c <= 5, s17c !== null ? `${s17c} s` : "page frozen for 90 s");
   }
   // 21 — a huge file in the all-files view: a notice, not a 2-million-pixel
   // card (taking one down froze WebKit for minutes), and Open shows it alone.
@@ -468,23 +465,19 @@ try {
     const tallest = card ? card.tallest : await browser.execute(() => Math.max(0, ...[...document.querySelectorAll(".monaco-editor")].map((e) => e.offsetHeight))).catch(() => -1);
     pass(21, "all-files view: the 60,000-line file shows a notice, no giant editor", !!card && tallest < 100_000, `tallest editor ${tallest}px`);
     await clickText(browser, "limits.ts").catch(() => {});
-    const t2 = Date.now();
-    let alive3 = false;
-    await browser.setTimeout({ script: 10_000 });
-    while (!alive3 && Date.now() - t2 < 90_000) {
-      alive3 = await browser.execute(() => true).then(() => true, () => false);
-      if (!alive3) await browser.pause(1000);
-    }
-    const s21b = Math.round((Date.now() - t2) / 1000);
-    pass("21b", "all-files view, then a click on another file: the page answers within 5 s", alive3 && s21b <= 5, alive3 ? `${s21b} s` : "page frozen for 90 s");
-    if (alive3) {
+    const s21b = await secondsUntilResponsive(browser);
+    pass("21b", "all-files view, then a click on another file: the page answers within 5 s", s21b !== null && s21b <= 5, s21b !== null ? `${s21b} s` : "page frozen for 90 s");
+    if (s21b !== null) {
       await key(browser, "Escape");
-      await clickText(browser, "Open file", 15_000).catch(() => {});
-      const opened = await waitFor(browser, () => {
-        const ed = document.querySelector(".monaco-editor");
-        return ed && ed.offsetHeight < 2000 && ed.querySelectorAll(".line-insert").length > 5 ? 1 : 0;
+      const clicked = await clickText(browser, "Open file", 15_000).then(() => true, () => false);
+      // On its own the file is the page's one editor, with no page of cards.
+      const opened = clicked && await waitFor(browser, () => {
+        const eds = document.querySelectorAll(".monaco-editor");
+        const ed = eds[0];
+        return eds.length === 1 && !document.querySelector("[data-changes-scroller]")
+          && ed.offsetHeight < 2000 && ed.textContent.replace(/\u00a0/g, " ").includes("large untracked note") ? 1 : 0;
       }, 20_000);
-      pass("21c", "Open file shows the huge file on its own", !!opened);
+      pass("21c", "Open file shows the huge file on its own", !!opened, clicked ? "" : "no Open file button");
     }
   }
   skip(5, "⌘C copies a code selection", "uses the system clipboard; left for you");

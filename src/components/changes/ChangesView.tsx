@@ -12,6 +12,7 @@ import { useFileNavigation } from "../../hooks/useFileNavigation";
 import { useDiffSearch } from "../../hooks/useDiffSearch";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useLayoutStore } from "../../stores/layoutStore";
+import { lifecycleManager } from "../../services/lifecycleManager";
 import { PAGE_OF_CARDS_ATTRIBUTE, useMonacoDiffEnabled } from "../../services/monaco/renderer";
 import type { DiffLayout } from "../../services/monaco/renderer";
 
@@ -214,6 +215,22 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
     collapseAll,
     handleSelectFile,
   } = useFileNavigation(displayFiles, viewMode);
+
+  // "Open file" on a card: the card's own version of the file, as a click on
+  // it in the file list opens it. In the changes view a path changed both
+  // in commits and since lists its uncommitted version, and the tab follows
+  // the diff target, so name that version.
+  const handleOpenFile = useCallback((path: string) => {
+    if (viewMode !== "changes") {
+      handleSelectFile(path);
+      return;
+    }
+    lifecycleManager.openDiffPreview(worktreeId, {
+      type: "file",
+      filePath: path,
+      isUncommitted: uncommittedFiles.some((file) => file.path === path),
+    });
+  }, [viewMode, handleSelectFile, worktreeId, uncommittedFiles]);
 
   const [expandFullFile, setExpandFullFile] = useState(false);
   const { copied: copiedPath, copy: copyPath } = useCopyToClipboard();
@@ -594,7 +611,7 @@ function ChangesView({ worktreeId, paneId, repoPath, diffTarget }: ChangesViewPr
                     : null
                 }
                 onDiscardFile={viewMode === "changes" && isUncommitted ? handleDiscardFile : undefined}
-                onOpenFile={handleSelectFile}
+                onOpenFile={handleOpenFile}
                 highlightCommentLine={
                   highlightComment?.filePath === file.path ? highlightComment.line : null
                 }

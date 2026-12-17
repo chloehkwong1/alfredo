@@ -522,16 +522,30 @@ describe("linesDrawnInList", () => {
   });
 
   it("counts the lines of every hunk", () => {
-    expect(linesDrawnInList({ hunks: [hunk(10), hunk(7)] }, null)).toBe(17);
-    expect(linesDrawnInList({ hunks: [] }, null)).toBe(0);
+    expect(linesDrawnInList({ hunks: [hunk(10), hunk(7)] }, null, "inline")).toBe(17);
+    expect(linesDrawnInList({ hunks: [] }, null, "inline")).toBe(0);
   });
 
   it("counts an added file's 60,000 lines (its one hunk is the whole file)", () => {
-    expect(linesDrawnInList({ hunks: [hunk(60_000)] }, null)).toBe(60_000);
+    expect(linesDrawnInList({ hunks: [hunk(60_000)] }, null, "inline")).toBe(60_000);
+    expect(linesDrawnInList({ hunks: [hunk(60_000)] }, null, "side-by-side")).toBe(60_000);
+  });
+
+  it("side by side, counts a rewrite's removed and added lines once, as they sit beside each other", () => {
+    const rewrite: DiffFile["hunks"][number] = {
+      ...hunk(0),
+      lines: [
+        { lineType: "context", content: " a", oldLineNumber: 1, newLineNumber: 1 },
+        ...Array.from({ length: 700 }, () => ({ lineType: "deletion" as const, content: "-b", oldLineNumber: 2, newLineNumber: null })),
+        ...Array.from({ length: 690 }, () => ({ lineType: "addition" as const, content: "+c", oldLineNumber: null, newLineNumber: 2 })),
+      ],
+    };
+    expect(linesDrawnInList({ hunks: [rewrite] }, null, "side-by-side")).toBe(701);
+    expect(linesDrawnInList({ hunks: [rewrite] }, null, "inline")).toBe(1391);
   });
 
   it("counts the longer side when the whole file is shown", () => {
-    expect(linesDrawnInList({ hunks: [hunk(4)] }, { original: 12_000, modified: 12_003 })).toBe(12_003);
+    expect(linesDrawnInList({ hunks: [hunk(4)] }, { original: 12_000, modified: 12_003 }, "inline")).toBe(12_003);
   });
 });
 
