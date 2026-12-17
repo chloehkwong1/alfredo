@@ -63,10 +63,15 @@ export function useDiffSearch(
     return result;
   }, [displayFiles, debouncedQuery]);
 
-  // Reset match index when query changes
-  useEffect(() => {
+  // Reset match index when query changes. In the render that brings the new
+  // query, not in an effect after it: for that one render the active match
+  // would be the new query's match at the old query's index, and the view
+  // would scroll to it.
+  const [indexedQuery, setIndexedQuery] = useState(debouncedQuery);
+  if (indexedQuery !== debouncedQuery) {
+    setIndexedQuery(debouncedQuery);
     setCurrentMatchIndex(0);
-  }, [debouncedQuery]);
+  }
 
   const navigateMatch = useCallback(
     (direction: "next" | "prev") => {

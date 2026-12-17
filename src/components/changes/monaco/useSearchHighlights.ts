@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { editor } from "monaco-editor";
 import type { DiffFile } from "../../../types";
 import type { ActiveSearchMatchInFile } from "../../../hooks/useDiffSearch";
+import { isTypingTarget } from "../../../lib/typingTarget";
 import type { SurfaceKind } from "../../../services/monaco/decorations";
 import { afterFirstDiff } from "../../../services/monaco/diffSurface";
 import type { DiffSurface, MonacoDiffMode } from "../../../services/monaco/diffSurface";
@@ -176,6 +177,9 @@ interface Rows {
 const FRAMES_TO_SETTLE = 30;
 const FRAMES_STILL = 3;
 
+// The keys that scroll a page when no text field takes them.
+const SCROLL_KEYS: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
 /**
  * The stacked layout: scrolls the page of cards so that rows of an editor's
  * text show, in the middle of the page's view when they fit, from their top
@@ -186,22 +190,44 @@ const FRAMES_STILL = 3;
  *
  * `rows` is measured again on every frame. The editor's text starts where
  * its element does: an editor as tall as its text does not scroll itself.
+ *
+ * The page stops following the rows as soon as the reader scrolls it by
+ * hand: with the wheel, a finger, or a key that scrolls. From then on where
+ * the page is, is theirs. Returns the way to stop following from outside.
  */
 function settleInPage(
   side: editor.ICodeEditor,
   rows: () => Rows,
   onNextFrame: (step: () => void) => void,
-): void {
+): () => void {
   const host = side.getDomNode();
   // The element that scrolls the cards, which `ChangesView` marks. Not found
   // by its overflow: a card's body scrolls sideways, which makes it count as
   // one that scrolls up and down too.
   const page = host?.closest<HTMLElement>(PAGE_OF_CARDS);
-  if (!host || !page) return;
+  if (!host || !page) return () => {};
+
+  let following = true;
+  const stopFollowing = () => {
+    following = false;
+    page.removeEventListener("wheel", stopFollowing);
+    page.removeEventListener("touchmove", stopFollowing);
+    window.removeEventListener("keydown", onKeyDown, true);
+  };
+  // A key typed into a text field (a space in the search bar) scrolls nothing.
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (SCROLL_KEYS.has(e.key) && !isTypingTarget(e.target)) stopFollowing();
+  };
+  // The page scrolls itself with these, so they reach it from any card.
+  page.addEventListener("wheel", stopFollowing, { passive: true });
+  page.addEventListener("touchmove", stopFollowing, { passive: true });
+  // Before anything on the way down can stop the key.
+  window.addEventListener("keydown", onKeyDown, true);
 
   let last: { rowsStart: number; pageHeight: number } | null = null;
   let stillFrames = 0;
   const centre = (framesLeft: number) => {
+    if (!following) return;
     const { top, bottom } = rows();
     // Where the editor's text starts in what the page scrolls.
     const textStart = host.getBoundingClientRect().top
@@ -211,8 +237,10 @@ function settleInPage(
     last = now;
     page.scrollTop = scrollTopToShow(textStart + top, textStart + bottom, page.clientHeight);
     if (framesLeft > 0 && stillFrames < FRAMES_STILL) onNextFrame(() => centre(framesLeft - 1));
+    else stopFollowing();
   };
   centre(FRAMES_TO_SETTLE);
+  return stopFollowing;
 }
 
 /**
@@ -227,19 +255,22 @@ function settleInPage(
  * A fold over the match is opened as far as the match first. Monaco works out
  * its own diff, which need not agree with git's hunks line for line, so a
  * hunk line is not certain to be outside every fold.
+ *
+ * Returns the way to stop the page following the match (`settleInPage`).
  */
 function showActiveMatch(
   surface: DiffSurface,
   layout: DiffLayout,
   plan: SearchPlan,
   onNextFrame: (step: () => void) => void,
-): void {
+): () => void {
+  const nothingToStop = () => {};
   const target = plan.reveal;
-  if (!target) return;
+  if (!target) return nothingToStop;
 
   if ("block" in target) {
     const oldSide = surface.original;
-    if (!oldSide) return;
+    if (!oldSide) return nothingToStop;
     // The deleted line the match is on. A match that marks no line (it counts
     // the line's diff prefix) is shown by the whole block.
     const hitLine = plan.deletedBlocks.find((hits) => hits.block === target.block)?.activeOldLine;
@@ -250,18 +281,15 @@ function showActiveMatch(
       top: oldSide.getTopForLineNumber(firstLine),
       bottom: oldSide.getBottomForLineNumber(lastLine),
     });
-    if (layout === "stacked") {
-      settleInPage(oldSide, rows, onNextFrame);
-    } else {
-      const { top, bottom } = rows();
-      const { height, horizontalScrollbarHeight } = oldSide.getLayoutInfo();
-      oldSide.setScrollTop(scrollTopToShow(top, bottom, height - horizontalScrollbarHeight));
-    }
-    return;
+    if (layout === "stacked") return settleInPage(oldSide, rows, onNextFrame);
+    const { top, bottom } = rows();
+    const { height, horizontalScrollbarHeight } = oldSide.getLayoutInfo();
+    oldSide.setScrollTop(scrollTopToShow(top, bottom, height - horizontalScrollbarHeight));
+    return nothingToStop;
   }
 
   const side = surface[target.editor];
-  if (!side) return;
+  if (!side) return nothingToStop;
   const { lineNumber } = target;
   surface.revealLine(target.editor, lineNumber);
   // The ranges of the active match are all on its line. A match that draws
@@ -269,19 +297,19 @@ function showActiveMatch(
   const firstHit = plan.ranges.find((range) => range.active);
   const startColumn = firstHit?.startColumn ?? 1;
   if (layout === "stacked") {
-    settleInPage(side, () => {
+    return settleInPage(side, () => {
       // The row of a wrapped line that the match starts on.
       const top = side.getTopForPosition(lineNumber, startColumn);
       return { top, bottom: top + side.getLineHeightForPosition({ lineNumber, column: startColumn }) };
     }, onNextFrame);
-  } else {
-    side.revealRangeInCenter({
-      startLineNumber: lineNumber,
-      startColumn,
-      endLineNumber: lineNumber,
-      endColumn: firstHit?.endColumn ?? 1,
-    });
   }
+  side.revealRangeInCenter({
+    startLineNumber: lineNumber,
+    startColumn,
+    endLineNumber: lineNumber,
+    endColumn: firstHit?.endColumn ?? 1,
+  });
+  return nothingToStop;
 }
 
 /**
@@ -351,13 +379,15 @@ export function useSearchHighlights(surface: DiffSurface | null, options: Search
     };
     // On the next frame, not now: by then Monaco has folded the unchanged
     // lines of a diff it has just worked out and placed its own zones.
+    let stopFollowing = () => {};
     const stopWaiting = afterFirstDiff(surface, () => onNextFrame(() => {
       answeredSearchMatch.current = request;
-      showActiveMatch(surface, layout, latestPlan.current, onNextFrame);
+      stopFollowing = showActiveMatch(surface, layout, latestPlan.current, onNextFrame);
     }));
     return () => {
       stopWaiting();
       cancelAnimationFrame(frame);
+      stopFollowing();
     };
   }, [surface, layout, request, answeredSearchMatch]);
 }
