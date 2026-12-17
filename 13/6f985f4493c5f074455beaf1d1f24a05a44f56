@@ -1,0 +1,21 @@
+src-tauri/src/lib.rs
+  s_1a8626c48e4dac::t_97305f85a38914 258-269
+src-tauri/tauri.e2e.conf.json
+  s_1a8626c48e4dac::t_e721e7376f588a 2-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "136f985f4493c5f074455beaf1d1f24a05a44f56",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
