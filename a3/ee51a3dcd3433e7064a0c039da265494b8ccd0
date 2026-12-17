@@ -1,0 +1,23 @@
+e2e/monaco-diff.e2e.mjs
+  s_1a8626c48e4dac::t_e045e479cc85e7 41-43,56-60
+  s_1a8626c48e4dac::t_1a31474fc7b647 21-23
+  s_1a8626c48e4dac::t_251cc37e3f324f 29-33
+src-tauri/src/lib.rs
+  s_1a8626c48e4dac::t_7ef30f397e6b18 263-265,299-302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a3ee51a3dcd3433e7064a0c039da265494b8ccd0",
+  "prompts": {},
+  "sessions": {
+    "s_1a8626c48e4dac": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f9b05bc5-950d-49da-b26a-197eea517682",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chloe Wong <70902973+chloehkwong1@users.noreply.github.com>"
+    }
+  }
+}
